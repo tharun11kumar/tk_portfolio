@@ -247,19 +247,40 @@
 
     size();
     let resizeT;
-    window.addEventListener("resize", () => {
+    const handleResize = () => {
       clearTimeout(resizeT);
-      resizeT = setTimeout(() => { size(); if(reveal >= 1) paintPrint(1); kick(); }, 120);
-    });
+      resizeT = setTimeout(() => {
+        const r = stage.getBoundingClientRect();
+        if(r.width < 10 || r.height < 10) return;
+        const wasTiny = W <= 2;
+        size();
+        if(wasTiny){ lx = tx = W * FACE.x; ly = ty = H * FACE.y; }
+        if(reveal >= 1) paintPrint(1);
+        kick();
+      }, 80);
+    };
+    window.addEventListener("resize", handleResize);
+    if("ResizeObserver" in window){
+      new ResizeObserver(handleResize).observe(stage);
+    }
     document.addEventListener("visibilitychange", kick);
 
     // only run while the portrait is on screen; print it in the first time it shows
     g.fillStyle = BG; g.fillRect(0, 0, W, H);
     new IntersectionObserver((entries) => {
       visible = entries[0].isIntersecting;
-      if(visible && reveal === 0) revealing = true;
+      if(visible){
+        const r = stage.getBoundingClientRect();
+        if(r.width > 10 && Math.abs(r.width - W) > 4){
+          const wasTiny = W <= 2;
+          size();
+          if(wasTiny){ lx = tx = W * FACE.x; ly = ty = H * FACE.y; }
+          if(reveal >= 1) paintPrint(1);
+        }
+        if(reveal === 0) revealing = true;
+      }
       kick();
-    }, { threshold: 0.15 }).observe(stage);
+    }, { threshold: 0.1 }).observe(stage);
   }
 
   document.addEventListener("DOMContentLoaded", () => {

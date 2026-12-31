@@ -1,12 +1,22 @@
 /* ============================================================
-   Renders the whole page from CONTENT (see content.js).
-   You should not need to edit this file to update your site —
-   edit content.js instead.
+   MULTI-SCENE SPATIAL STUDIO ENGINE
+   Renders all 6 scenes from CONTENT (content.js):
+   - 00 Hub (3D Three.js Cinema Prime Lens controlled by lens3d.js)
+   - 01 Films & Direction (screening monitor + scroll-choreographed grid)
+   - 02 Photography (print stacks grid + auto-playing slideshow modal)
+   - 03 Edits & Motion (screening monitor + scroll-choreographed grid)
+   - 04 About & Roles (halftone loupe portrait, count-up stats, kit, roles)
+   - 05 Contact (fitted display email + socials)
+   Includes optical shutter-wipe scene transitions, Fourmula.ai-style
+   scroll-driven motion kinematics (--sp), collapsible Studio Dock,
+   live ( MAA ) Chennai clock, and full-screen letter-stagger menu.
    ============================================================ */
 
 window.__tkReady = true;
 
-let activeCategory = "all";
+const VALID_SCENES = ["hub", "films", "photography", "edits", "about", "contact"];
+let currentScene = "hub";
+let isTransitioning = false;
 
 function el(tag, className, html){
   const e = document.createElement(tag);
@@ -15,8 +25,6 @@ function el(tag, className, html){
   return e;
 }
 
-/* content.js is hand-edited, so a stray quote or angle bracket in a title
-   shouldn't be able to break the markup it gets dropped into */
 function esc(str){
   return String(str ?? "").replace(/[&<>"']/g, c => (
     { "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]
@@ -31,15 +39,6 @@ function isNarrow(){
   return window.matchMedia("(max-width: 760px)").matches;
 }
 
-/* "ROLE" -> "Role", so labels typed in capitals still read as sentence case */
-function sentenceCase(str){
-  const s = String(str || "").trim();
-  if(s && s === s.toUpperCase()) return s.charAt(0) + s.slice(1).toLowerCase();
-  return s;
-}
-
-/* an album photo can be a plain path or { src, caption }; keep the paths in
-   "images" (everything else reads those) and the titles alongside in "captions" */
 function normalizeAlbums(){
   (CONTENT.work || []).forEach(w => {
     if(!Array.isArray(w.images)) return;
@@ -50,9 +49,7 @@ function normalizeAlbums(){
 }
 
 /* ============================================================
-   LINK HANDLING
-   You paste normal share links into content.js; these turn them
-   into the embed form each service actually needs.
+   LINK & MEDIA RESOLUTION
    ============================================================ */
 function getYouTubeId(url){
   if(!url) return null;
@@ -72,7 +69,6 @@ function getInstagramCode(url){
   return m ? m[1] : null;
 }
 
-/* returns a URL safe to drop into an <iframe src> */
 function resolveVideo(url){
   if(!url) return null;
   const yt = getYouTubeId(url);
@@ -81,7 +77,7 @@ function resolveVideo(url){
   if(vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`;
   const drive = getDriveId(url);
   if(drive) return `https://drive.google.com/file/d/${drive}/preview`;
-  return url; // already an embed URL, or some other player
+  return url;
 }
 
 function isVideoFile(url){
@@ -93,8 +89,6 @@ function instagramEmbed(url){
   return code ? `https://www.instagram.com/p/${code}/embed` : null;
 }
 
-/* the best still we have for a piece of work, or null.
-   YouTube hands out thumbnails freely; Drive and Instagram do not. */
 function coverFor(item){
   if(item.images && item.images.length && item.images[0]) return item.images[0];
   if(item.image) return item.image;
@@ -104,16 +98,28 @@ function coverFor(item){
 }
 
 function labelFor(catId){
-  const c = CONTENT.categories.find(c => c.id === catId);
+  const c = (CONTENT.categories || []).find(c => c.id === catId);
   return c ? c.label : catId;
 }
 
+function groupOf(item){
+  if(item.category === "edits") return (item.type || "").trim() || "Edit";
+  return (item.type || "").trim() || labelFor(item.category);
+}
+
+function titleHTML(item){
+  return esc(item.title) + (item.fandom ? ` <span class="fandom">(FANDOM EDIT)</span>` : "");
+}
+
+function actionFor(item){
+  if(item.images && item.images.length) return `View album, ${item.images.length} photo${item.images.length === 1 ? "" : "s"}`;
+  if(item.instagram) return "Watch the post";
+  if(item.video) return "Play";
+  return "Read more";
+}
+
 /* ============================================================
-   DRAWN COVERS
-   Until a piece has a real still, it gets a flat drawing of its
-   own kind of work: a timeline for edits, a framed view for
-   photography, a letterboxed shot for films. The drawing is seeded
-   by the title, so each piece always gets the same one.
+   FALLBACK DRAWN COVERS
    ============================================================ */
 function seeded(str){
   let h = 2166136261;
@@ -150,7 +156,6 @@ function drawCover(item, w, h){
     body += `<circle cx="${fx + w * 0.0175}" cy="${hz - h * 0.18}" r="${w * 0.028}" fill="${INK}"/>`;
     body += `<rect width="${w}" height="${bar}" fill="${INK}"/><rect y="${h - bar}" width="${w}" height="${bar}" fill="${INK}"/>`;
   } else {
-    // an edit timeline: clips on stacked tracks, a waveform, the playhead
     body += `<rect width="${w}" height="${h}" fill="${ACC}"/>`;
     const tracks = 4, th = h * 0.065, top = h * 0.3;
     for(let t = 0; t < tracks; t++){
@@ -179,8 +184,6 @@ function drawCover(item, w, h){
   return wrap;
 }
 
-/* a real still if one loads, otherwise the drawn cover.
-   A wrong image path leaves the drawing rather than a broken icon. */
 function pictureFor(item, w, h, alt){
   const drawn = drawCover(item, w, h);
   const src = coverFor(item);
@@ -188,6 +191,7 @@ function pictureFor(item, w, h, alt){
   const img = new Image();
   img.alt = alt || "";
   img.decoding = "async";
+  img.loading = "lazy";
   img.addEventListener("load", () => {
     img.className = drawn.className;
     drawn.replaceWith(img);
@@ -197,434 +201,661 @@ function pictureFor(item, w, h, alt){
 }
 
 /* ============================================================
-   FIT TEXT
-   The name, the email and the "Roles" word are set to fill their
-   width exactly, whatever the words are.
+   FIT DISPLAY TEXT (Contact Email)
    ============================================================ */
 function fitLines(container, lines, maxPx){
   const avail = container.clientWidth;
-  if(!avail) return;
+  if(!avail || !lines.length) return;
   container.style.fontSize = "100px";
   const widest = Math.max(...lines.map(l => l.getBoundingClientRect().width));
   if(!widest) return;
-  const size = Math.min((100 * avail) / widest * 0.995, maxPx || Infinity);
+  const size = Math.min((100 * avail) / widest * 0.992, maxPx || Infinity);
   container.style.fontSize = `${size}px`;
 }
 
-/* ---------- HERO ---------- */
-function renderName(){
-  const h1 = document.getElementById("name");
-  const custom = (CONTENT.wordmark || "").trim();
-  const raw = custom || (CONTENT.name || "").trim();
-  const parts = raw.split(/\s+/);
-  const lines = isNarrow() && parts.length > 1
-    ? [parts.slice(0, -1).join(" "), parts[parts.length - 1]]
-    : [raw];
-  h1.setAttribute("aria-label", `${CONTENT.name}, ${CONTENT.role}`);
-  h1.innerHTML = lines.map(l =>
-    `<span class="name-line" aria-hidden="true"><span class="name-inner">${esc(l)}</span></span>`).join("");
-}
-
-function fitName(){
-  const h1 = document.getElementById("name");
-  const inners = [...h1.querySelectorAll(".name-inner")];
-  // a short wordmark like "TK" shouldn't swallow the whole screen
-  fitLines(h1, inners, window.innerHeight * (isNarrow() ? 0.3 : 0.32));
-}
-
-function renderSlate(){
-  const wrap = document.getElementById("slate");
-  const rows = (CONTENT.hero && CONTENT.hero.slate) || [];
-  if(!rows.length){ wrap.style.display = "none"; return; }
-  wrap.innerHTML = rows.map(r => {
-    const isStatus = /status/i.test(r.label);
-    const dot = isStatus ? `<span class="status-dot" aria-hidden="true"></span>` : "";
-    return `<div><dt>${esc(sentenceCase(r.label))}</dt><dd>${dot}${esc(r.value)}</dd></div>`;
-  }).join("");
-}
-
-/* the photos the hero builds out of particles (particles.js reads this list).
-   hero.photos in content.js picks them; otherwise every album photo is used. */
-function heroPhotos(){
-  const picked = (CONTENT.hero && CONTENT.hero.photos) || [];
-  if(picked.length) return picked.map(p => typeof p === "string" ? { src: p, title: "" } : p);
-  const out = [];
-  (CONTENT.work || []).forEach(w => (w.images || []).forEach(src => out.push({ src, title: w.title })));
-  return out;
-}
-
-function renderHero(){
-  renderName();
-  renderSlate();
-  // the role plus where he works, so the first screen says plainly what this is
-  const based = ((CONTENT.hero && CONTENT.hero.slate) || []).find(r => /based|city|location/i.test(r.label));
-  document.getElementById("hero-role").innerHTML =
-    esc(CONTENT.role || "") + (based ? `<span>Based in ${esc(based.value)}</span>` : "");
-  document.getElementById("hero-blurb").textContent = (CONTENT.hero && CONTENT.hero.blurb) || "";
-  // who said it, when the blurb is a quote
-  const by = (CONTENT.hero && CONTENT.hero.blurbBy) || "";
-  const cite = document.getElementById("hero-blurb-by");
-  cite.textContent = by ? `— ${by}` : "";
-  cite.hidden = !by;
-  document.getElementById("bar-mark").textContent = initials(CONTENT.name);
-  window.TK_HERO_PHOTOS = heroPhotos();
-}
-
-function initials(name){
-  return String(name || "").split(/\s+/).filter(Boolean).map(w => w[0]).join("").toUpperCase().slice(0, 3);
+function fitEmail(){
+  const a = document.getElementById("contact-email");
+  if(!a || !a.offsetParent) return;
+  fitLines(a, [...a.querySelectorAll("span")], window.innerHeight * 0.22);
 }
 
 /* ============================================================
-   WORK — one screen plays the silent preview of a piece, with its
-   details beside it. When a preview ends the next piece starts on
-   its own, all the way along. Below, the films and the edits each
-   run in a single row you can scroll sideways; pointing at a piece
-   puts it on the screen, clicking it (or the screen) opens it to
-   watch with sound.
+   SCREENING ROOM ENGINE (Reusable for Films & Edits scenes)
    ============================================================ */
-const PHOTO = "photography";
-function listWork(){ return CONTENT.work.filter(w => w.category !== PHOTO); }
+const screenRooms = {};
 
-/* the label on a card: a film's type, or "Edit" */
-function groupOf(item){
-  if(item.category === "edits") return (item.type || "").trim() || "Edit";
-  return (item.type || "").trim() || labelFor(item.category);
-}
+function createScreeningRoom(cfg){
+  const items = (CONTENT.work || []).filter(w => w.category === cfg.category);
+  const screenEl = document.getElementById(cfg.screenId);
+  const posterEl = document.getElementById(cfg.posterId);
+  const videoEl = document.getElementById(cfg.videoId);
+  const infoEl = document.getElementById(cfg.infoId);
+  const gridEl = document.getElementById(cfg.gridId);
+  const countEl = document.getElementById(cfg.countId);
 
-/* a title, with the fandom tag after it when the piece is a movie edit */
-function titleHTML(item){
-  return esc(item.title) + (item.fandom ? ` <span class="fandom">(FANDOM EDIT)</span>` : "");
-}
+  if(countEl){
+    countEl.textContent = `${String(items.length).padStart(2, "0")} ${items.length === 1 ? "piece" : "pieces"}`;
+  }
+  if(!gridEl || !screenEl || !videoEl || !infoEl) return null;
 
-/* the categories in page order: films first, then edits */
-function workCategories(){
-  return CONTENT.categories.filter(c => c.id !== PHOTO)
-    .sort((a, b) => (a.id === "films" ? -1 : 0) - (b.id === "films" ? -1 : 0));
-}
+  // Ensure persistent <video> has every autoplay attribute iOS Safari & Chrome look for
+  videoEl.muted = true;
+  videoEl.defaultMuted = true;
+  videoEl.playsInline = true;
+  videoEl.autoplay = true;
+  videoEl.setAttribute("muted", "");
+  videoEl.setAttribute("playsinline", "");
+  videoEl.setAttribute("webkit-playsinline", "");
 
-function renderTabs(){
-  const wrap = document.getElementById("tabs");
-  wrap.innerHTML = "";
-  const work = listWork();
-  const chip = (id, label, count) => {
-    const btn = el("button", "chip", esc(label));
-    btn.type = "button";
-    btn.setAttribute("aria-pressed", String(id === activeCategory));
-    btn.setAttribute("aria-label", `${label}, ${count} piece${count === 1 ? "" : "s"}`);
-    btn.addEventListener("click", () => {
-      if(id === activeCategory) return;
-      activeCategory = id;
-      renderTabs();
-      renderWork();
-    });
-    return btn;
-  };
-  wrap.appendChild(chip("all", "All", work.length));
-  workCategories().forEach(c => wrap.appendChild(chip(c.id, c.label, work.filter(w => w.category === c.id).length)));
-}
+  gridEl.innerHTML = "";
+  const playlist = [];
+  let activeEntry = null;
+  let screenItem = null;
+  let stillTimer = null;
+  let isRoomActive = false;
+  let activeCardPreview = null;
+  let playSeq = 0;
+  let itemDone = false;
+  const STILL_HOLD = 5200;
 
-function actionFor(item){
-  if(item.images && item.images.length) return `View album, ${item.images.length} photo${item.images.length === 1 ? "" : "s"}`;
-  if(item.instagram) return "Watch the post";
-  if(item.video) return "Play";
-  return "Read more";
-}
-
-/* the order pieces play in on the screen, and their cards */
-let playlist = [];
-
-function renderWork(){
-  const reels = document.getElementById("reels");
-  reels.innerHTML = "";
-  playlist = [];
-  const work = listWork();
-  const sections = workCategories()
-    .filter(c => activeCategory === "all" || c.id === activeCategory)
-    .map(c => ({ label: c.label, items: work.filter(w => w.category === c.id) }))
-    .filter(s => s.items.length);
-
-  if(!sections.length){
-    reels.appendChild(el("p", "work-empty", "Nothing here yet."));
-    showOnScreen(null);
-    return;
+  function previewUrlFor(item){
+    if(!item) return null;
+    if(item.preview) return item.preview;
+    const own = resolveVideo(item.video);
+    return own && isVideoFile(own) ? own : null;
   }
 
-  sections.forEach(sec => {
-    const block = el("section", "reel-section");
-    // a heading per section only when more than one is showing
-    if(sections.length > 1){
-      block.appendChild(el("h3", "reel-head rv", `${esc(sec.label)}<span>${sec.items.length}</span>`));
+  function stopCardPreview(){
+    if(!activeCardPreview) return;
+    try{ activeCardPreview.pause(); }catch(_){}
+    activeCardPreview.removeAttribute("src");
+    activeCardPreview.remove();
+    activeCardPreview = null;
+  }
+
+  function startCardPreview(thumbEl, item){
+    stopCardPreview();
+    const src = previewUrlFor(item);
+    if(!src || reducedMotion()) return;
+    const vid = document.createElement("video");
+    vid.className = "clip-preview-vid";
+    vid.muted = true;
+    vid.defaultMuted = true;
+    vid.loop = true;
+    vid.playsInline = true;
+    vid.autoplay = true;
+    vid.preload = "auto";
+    vid.setAttribute("muted", "");
+    vid.setAttribute("playsinline", "");
+    vid.setAttribute("webkit-playsinline", "");
+    vid.setAttribute("autoplay", "");
+    vid.setAttribute("aria-hidden", "true");
+    activeCardPreview = vid;
+    thumbEl.appendChild(vid);
+    vid.src = src;
+    vid.load();
+    const tryPlay = () => {
+      if(activeCardPreview !== vid) return;
+      vid.muted = true;
+      vid.play().then(() => {
+        if(activeCardPreview === vid) vid.classList.add("is-playing");
+      }).catch(() => {});
+    };
+    vid.addEventListener("loadeddata", tryPlay, { once: true });
+    vid.addEventListener("canplay", tryPlay, { once: true });
+    tryPlay();
+  }
+
+  function setProgress(item, p){
+    playlist.forEach(entry => {
+      const bar = entry.btn.querySelector(".clip-progress");
+      if(bar) bar.style.transform = `scaleX(${entry.item === item ? Math.max(0, Math.min(1, p)).toFixed(3) : 0})`;
+    });
+  }
+
+  function finishCurrent(){
+    if(itemDone || !isRoomActive) return;
+    itemDone = true;
+    playNext();
+  }
+
+  // Persistent event listeners on the single room <video> element
+  videoEl.addEventListener("loadedmetadata", () => {
+    if(!isRoomActive || !screenItem) return;
+    if(!screenItem.preview && videoEl.duration > 8){
+      try{ videoEl.currentTime = videoEl.duration * 0.72; }catch(_){}
     }
-    const row = el("ul", "reels");
-    sec.items.forEach((item, i) => {
-      const li = el("li", "rv");
-      li.style.setProperty("--d", `${Math.min(i, 5) * 60}ms`);
-      const btn = el("button", "clip");
-      btn.type = "button";
-      btn.setAttribute("aria-label", `${item.title}${item.fandom ? ", fandom edit" : ""}, ${groupOf(item)}, ${item.year}. ${actionFor(item)}`);
-      const thumb = el("span", "clip-thumb");
-      thumb.appendChild(pictureFor(item, 640, 360, ""));
-      thumb.insertAdjacentHTML("beforeend", `<span class="clip-progress" aria-hidden="true"></span>`);
-      btn.appendChild(thumb);
-      btn.insertAdjacentHTML("beforeend",
-        `<span class="clip-kind">${esc(groupOf(item))}<span>${esc(item.year)}</span></span>` +
-        `<span class="clip-title">${titleHTML(item)}</span>`);
-      const entry = { item, btn, row };
-      btn.addEventListener("pointerenter", () => play(entry, true));
-      btn.addEventListener("focus", () => play(entry, true));
-      btn.addEventListener("click", () => openModal(item));
-      li.appendChild(btn);
-      row.appendChild(li);
-      playlist.push(entry);
-    });
-    block.appendChild(row);
-    initDragRow(row);
-    reels.appendChild(block);
+    videoEl.muted = true;
+    videoEl.play().catch(() => {});
+    const left = (videoEl.duration - videoEl.currentTime) * 1000;
+    clearTimeout(stillTimer);
+    stillTimer = setTimeout(finishCurrent, Math.max(STILL_HOLD, left + 2500));
+  });
+  videoEl.addEventListener("loadeddata", () => {
+    if(!isRoomActive) return;
+    videoEl.muted = true;
+    videoEl.play().catch(() => {});
+  });
+  videoEl.addEventListener("canplay", () => {
+    if(!isRoomActive) return;
+    videoEl.muted = true;
+    videoEl.play().catch(() => {});
+  });
+  videoEl.addEventListener("timeupdate", () => {
+    if(!isRoomActive || !screenItem || !videoEl.duration) return;
+    setProgress(screenItem, videoEl.currentTime / videoEl.duration);
+    if(videoEl.currentTime >= videoEl.duration - 0.14) finishCurrent();
+  });
+  videoEl.addEventListener("ended", finishCurrent);
+  videoEl.addEventListener("error", () => {
+    clearTimeout(stillTimer);
+    if(isRoomActive) stillTimer = setTimeout(finishCurrent, STILL_HOLD);
   });
 
-  play(playlist[0], false);
-  if(document.documentElement.classList.contains("is-ready")) initReveal();
-}
-
-/* put a piece on the screen and mark its card; the row slides so the card is in view */
-let nowPlaying = null;
-function play(entry, fromPointer){
-  if(!entry) return;
-  nowPlaying = entry;
-  playlist.forEach(e => e.btn.classList.toggle("is-current", e === entry));
-  showOnScreen(entry.item);
-  if(!fromPointer){
-    const target = entry.btn.parentElement.offsetLeft - 24;
-    entry.row.scrollTo({ left: Math.max(0, target), behavior: reducedMotion() ? "auto" : "smooth" });
+  function pauseAll(){
+    isRoomActive = false;
+    clearTimeout(stillTimer);
+    stopCardPreview();
+    try{ videoEl.pause(); }catch(_){}
   }
-}
 
-/* when a preview ends (or a still has been up for a while), the next piece follows */
-function playNext(){
-  if(!playlist.length) return;
-  const i = playlist.indexOf(nowPlaying);
-  play(playlist[(i + 1) % playlist.length], false);
-}
-
-/* the big screen: the silent preview plays once and hands over to the next
-   piece; a piece with no video shows its cover for a few seconds. A new piece
-   fades in over the last one. */
-let screenItem = null, stillTimer = null;
-const STILL_HOLD = 5000;
-function showOnScreen(item){
-  const media = document.getElementById("screen-media");
-  const info = document.getElementById("screen-info");
-  const screen = document.getElementById("screen");
-  if(item === screenItem) return;
-  screenItem = item;
-  clearTimeout(stillTimer);
-  if(!item){ media.innerHTML = ""; info.innerHTML = ""; screen.hidden = true; return; }
-  screen.hidden = false;
-
-  // a short silent "preview" clip wins; otherwise a video kept with the site plays itself
-  const own = resolveVideo(item.video);
-  const src = item.preview || (own && isVideoFile(own) ? own : null);
-  let layer;
-  if(src && !reducedMotion()){
-    layer = document.createElement("video");
-    layer.muted = true;
-    layer.playsInline = true;
-    layer.preload = "auto";
-    if(item.image) layer.poster = item.image;
-    layer.setAttribute("aria-hidden", "true");
-    // hand over to the next piece once, however the end is reached
-    let done = false;
-    const finish = () => { if(done || screenItem !== item) return; done = true; playNext(); };
-    layer.addEventListener("loadedmetadata", () => {
-      // a full video opens on its livelier last stretch rather than the first frame
-      if(!item.preview && layer.duration > 8) layer.currentTime = layer.duration * 0.75;
-      layer.play().catch(() => {});
-      // a stalled or blocked video still moves on after its own length plus a little
-      const left = (layer.duration - layer.currentTime) * 1000;
-      clearTimeout(stillTimer);
-      stillTimer = setTimeout(finish, Math.max(STILL_HOLD, left + 2500));
-    }, { once: true });
-    layer.addEventListener("timeupdate", () => {
-      if(!layer.duration) return;
-      setProgress(item, layer.currentTime / layer.duration);
-      if(layer.currentTime >= layer.duration - 0.12) finish();
-    });
-    layer.addEventListener("ended", finish);
-    layer.addEventListener("error", () => { clearTimeout(stillTimer); stillTimer = setTimeout(finish, STILL_HOLD); });
-    layer.src = src;
-  } else {
-    layer = pictureFor(item, 1280, 720, "");
-    if(!reducedMotion()) stillTimer = setTimeout(() => { if(screenItem === item) playNext(); }, STILL_HOLD);
+  function nudgePlay(){
+    if(!isRoomActive || reducedMotion()) return;
+    if(videoEl.getAttribute("src") && videoEl.paused){
+      videoEl.muted = true;
+      videoEl.play().catch(() => {});
+    }
   }
-  layer.classList.add("screen-layer");
-  media.appendChild(layer);
-  requestAnimationFrame(() => requestAnimationFrame(() => layer.classList.add("is-on")));
-  // let the old picture fade, then drop it (which also stops its video)
-  [...media.children].forEach(n => { if(n !== layer){ n.classList.remove("is-on"); setTimeout(() => n.remove(), 450); } });
 
-  screen.onclick = () => openModal(item);
-  screen.setAttribute("aria-label", `${actionFor(item)}: ${item.title}`);
-  info.innerHTML = `
-    <p class="screen-kind">${esc(groupOf(item))}<span>${esc(item.year)}</span></p>
-    <h3 class="screen-title">${titleHTML(item)}</h3>
-    <p class="screen-role">${esc(item.role)}</p>
-    ${item.description ? `<p class="screen-desc">${esc(item.description)}</p>` : ""}
-    <button class="btn screen-btn" type="button">${esc(actionFor(item))}</button>`;
-  info.querySelector(".screen-btn").addEventListener("click", () => openModal(item));
-}
+  function resumeRoom(){
+    isRoomActive = true;
+    if(!playlist.length) return;
+    const target = activeEntry || playlist[0];
+    select(target, true);
+  }
 
-/* a thin bar under the playing card shows how far its preview has run */
-function setProgress(item, p){
-  const e = playlist.find(x => x.item === item);
-  if(e) e.btn.querySelector(".clip-progress").style.transform = `scaleX(${p.toFixed(3)})`;
-  playlist.forEach(x => { if(x.item !== item) x.btn.querySelector(".clip-progress").style.transform = "scaleX(0)"; });
-}
+  function playNext(){
+    if(!playlist.length || !isRoomActive) return;
+    const idx = playlist.indexOf(activeEntry);
+    select(playlist[(idx + 1) % playlist.length], true);
+  }
 
-/* a row can be dragged sideways with a mouse, as well as scrolled or swiped */
-function initDragRow(row){
-  let down = null, moved = false;
-  row.addEventListener("pointerdown", (e) => {
-    if(e.pointerType !== "mouse" || e.button !== 0) return;
-    down = { x: e.clientX, left: row.scrollLeft }; moved = false;
+  function renderInfo(item){
+    screenEl.onclick = () => openModal(item);
+    screenEl.onkeydown = (e) => {
+      if(e.key === "Enter" || e.key === " "){ e.preventDefault(); openModal(item); }
+    };
+    screenEl.setAttribute("aria-label", `${actionFor(item)}: ${item.title}`);
+    infoEl.innerHTML = `
+      <p class="screen-kind">${esc(groupOf(item))} · ${esc(item.year)}</p>
+      <h3 class="screen-title">${titleHTML(item)}</h3>
+      <p class="screen-role">${esc(item.role || "")}</p>
+      ${item.description ? `<p class="screen-desc">${esc(item.description)}</p>` : ""}
+      <div class="screen-actions">
+        <button class="btn screen-btn" type="button">${esc(actionFor(item))}</button>
+        <button class="screen-next-btn" type="button">Next preview →</button>
+      </div>`;
+    infoEl.querySelector(".screen-btn").addEventListener("click", () => openModal(item));
+    infoEl.querySelector(".screen-next-btn").addEventListener("click", (e) => {
+      e.stopPropagation();
+      playNext();
+    });
+  }
+
+  function showOnScreen(item, force){
+    if(!force && item === screenItem && isRoomActive && !videoEl.paused) return;
+    screenItem = item;
+    itemDone = false;
+    const seq = ++playSeq;
+    clearTimeout(stillTimer);
+    if(!item){
+      infoEl.innerHTML = "";
+      videoEl.hidden = true;
+      return;
+    }
+
+    renderInfo(item);
+    setProgress(item, 0);
+
+    const cover = coverFor(item);
+    if(posterEl){
+      if(cover){
+        posterEl.src = cover;
+        posterEl.hidden = false;
+      } else {
+        posterEl.hidden = true;
+      }
+    }
+
+    const src = previewUrlFor(item);
+    if(!isRoomActive){
+      videoEl.hidden = true;
+      return;
+    }
+
+    if(src && !reducedMotion()){
+      videoEl.hidden = false;
+      if(cover) videoEl.poster = cover;
+      else videoEl.removeAttribute("poster");
+      videoEl.muted = true;
+      videoEl.defaultMuted = true;
+      videoEl.playsInline = true;
+      const currentAttr = videoEl.getAttribute("src");
+      if(currentAttr !== src){
+        videoEl.setAttribute("src", src);
+        videoEl.load();
+      } else if(videoEl.ended){
+        try{ videoEl.currentTime = 0; }catch(_){}
+      }
+      const p = videoEl.play();
+      if(p && typeof p.catch === "function") p.catch(() => {});
+
+      // If metadata is already loaded (cached replay), schedule safety timer now
+      if(videoEl.readyState >= 1 && videoEl.duration){
+        const left = Math.max(0, (videoEl.duration - videoEl.currentTime) * 1000);
+        stillTimer = setTimeout(finishCurrent, Math.max(STILL_HOLD, left + 2500));
+      } else {
+        stillTimer = setTimeout(() => {
+          if(seq === playSeq && isRoomActive && videoEl.paused){
+            finishCurrent();
+          }
+        }, STILL_HOLD + 4500);
+      }
+    } else {
+      videoEl.hidden = true;
+      try{ videoEl.pause(); }catch(_){}
+      videoEl.removeAttribute("src");
+      if(!reducedMotion() && isRoomActive){
+        stillTimer = setTimeout(finishCurrent, STILL_HOLD);
+      }
+    }
+  }
+
+  function select(entry, force){
+    if(!entry) return;
+    activeEntry = entry;
+    playlist.forEach(e => e.btn.classList.toggle("is-current", e === entry));
+    showOnScreen(entry.item, !!force);
+  }
+
+  items.forEach((item, i) => {
+    const li = el("li");
+    li.setAttribute("data-scroll-fx", "");
+    li.style.setProperty("--stagger", String(i % 3));
+    const btn = el("button", "clip");
+    btn.type = "button";
+    btn.setAttribute("aria-label", `${item.title}${item.fandom ? ", fandom edit" : ""}, ${groupOf(item)}, ${item.year}. ${actionFor(item)}`);
+    const thumb = el("span", "clip-thumb");
+    thumb.appendChild(pictureFor(item, 640, 360, ""));
+    thumb.insertAdjacentHTML("beforeend", `<span class="clip-progress" aria-hidden="true"></span>`);
+    btn.appendChild(thumb);
+    btn.insertAdjacentHTML("beforeend",
+      `<span class="clip-kind"><span>${esc(groupOf(item))}</span><span>${esc(item.year)}</span></span>` +
+      `<span class="clip-title">${titleHTML(item)}</span>`);
+    const entry = { item, btn };
+    btn.addEventListener("pointerenter", (e) => {
+      select(entry, true);
+      if(e.pointerType !== "touch") startCardPreview(thumb, item);
+    });
+    btn.addEventListener("pointerleave", stopCardPreview);
+    btn.addEventListener("focus", () => {
+      select(entry, true);
+      if(!isNarrow()) startCardPreview(thumb, item);
+    });
+    btn.addEventListener("blur", stopCardPreview);
+    btn.addEventListener("click", () => openModal(item));
+    li.appendChild(btn);
+    gridEl.appendChild(li);
+    playlist.push(entry);
   });
-  window.addEventListener("pointermove", (e) => {
-    if(!down) return;
-    const dx = e.clientX - down.x;
-    if(Math.abs(dx) > 6){ moved = true; row.classList.add("is-dragging"); }
-    if(moved) row.scrollLeft = down.left - dx;
-  });
-  window.addEventListener("pointerup", () => { down = null; setTimeout(() => row.classList.remove("is-dragging"), 0); });
-  // a drag should not also open the piece it ended on
-  row.addEventListener("click", (e) => { if(moved){ e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
+
+  if(playlist.length) select(playlist[0], false);
+
+  const api = { pauseAll, resumeRoom, nudgePlay };
+  screenRooms[cfg.scene] = api;
+  return api;
 }
 
 /* ============================================================
-   PHOTOGRAPHY — each album is a small stack of prints in a row
-   you can scroll or drag sideways. Pointing at a stack fans the
-   prints out and leafs through the album; clicking opens it as
-   the slideshow.
+   PHOTOGRAPHY PRINT-STACKS GRID
    ============================================================ */
 function renderPhotos(){
-  const row = document.getElementById("photos-row");
-  const section = document.getElementById("photography");
-  const albums = CONTENT.work.filter(w => w.category === PHOTO && w.images && w.images.length);
-  if(!albums.length){ section.hidden = true; return; }
-  row.innerHTML = "";
+  const grid = document.getElementById("photos-grid");
+  const countEl = document.getElementById("photos-count");
+  const albums = (CONTENT.work || []).filter(w => w.category === "photography" && w.images && w.images.length);
+  if(countEl){
+    countEl.textContent = `${String(albums.length).padStart(2, "0")} albums`;
+  }
+  if(!grid) return;
+  grid.innerHTML = "";
+
   albums.forEach((album, i) => {
-    const li = el("li", "stack-item rv");
-    li.style.setProperty("--d", `${Math.min(i, 4) * 70}ms`);
+    const li = el("li");
+    li.setAttribute("data-scroll-fx", "");
+    li.style.setProperty("--stagger", String(i % 3));
     const btn = el("button", "stack");
     btn.type = "button";
-    btn.setAttribute("aria-label", `${album.title}, ${album.images.length} photos. Open the album`);
-    // three prints: the cover on top, the next two tucked underneath
-    const prints = album.images.slice(0, 3).map((src, k) =>
-      `<span class="print print-${k}"><img src="${esc(src)}" alt="" loading="lazy" decoding="async"></span>`).reverse().join("");
+    btn.setAttribute("aria-label", `${album.title}, ${album.images.length} photos. Open slideshow`);
+
+    const img1 = album.images[0];
+    const img2 = album.images[1] || img1;
+    const img3 = album.images[2] || img2;
+
     btn.innerHTML = `
-      <span class="stack-prints">${prints}<span class="stack-glow" aria-hidden="true"></span></span>
-      <span class="stack-text">
+      <span class="stack-cards">
+        <span class="stack-card stack-c3"><img src="${esc(img3)}" alt="" loading="lazy" decoding="async"></span>
+        <span class="stack-card stack-c2"><img src="${esc(img2)}" alt="" loading="lazy" decoding="async"></span>
+        <span class="stack-card stack-c1"><img src="${esc(img1)}" alt="" loading="lazy" decoding="async"></span>
+      </span>
+      <span class="stack-meta-wrap">
         <span class="stack-title">${esc(album.title)}</span>
         <span class="stack-meta">${album.images.length} photo${album.images.length === 1 ? "" : "s"} · ${esc(album.year)}</span>
       </span>`;
+
     btn.addEventListener("click", () => openModal(album));
     leafThrough(btn, album);
-    tiltOnPointer(btn);
     li.appendChild(btn);
-    row.appendChild(li);
+    grid.appendChild(li);
   });
-  initPhotoRow(row);
 }
 
-/* pointing at a stack leafs through the album on the top print */
 function leafThrough(btn, album){
   if(album.images.length < 2) return;
-  const top = btn.querySelector(".print-0 img");
+  const top = btn.querySelector(".stack-c1 img");
+  if(!top) return;
   let i = 0, timer = null;
   const start = () => {
     if(timer || reducedMotion()) return;
     timer = setInterval(() => {
       i = (i + 1) % album.images.length;
       top.src = album.images[i];
-    }, 850);
+    }, 820);
   };
-  const stop = () => { clearInterval(timer); timer = null; i = 0; top.src = album.images[0]; };
+  const stop = () => {
+    clearInterval(timer);
+    timer = null;
+    i = 0;
+    top.src = album.images[0];
+  };
   btn.addEventListener("pointerenter", start);
   btn.addEventListener("pointerleave", stop);
   btn.addEventListener("focus", start);
   btn.addEventListener("blur", stop);
 }
 
-/* the stack leans toward the cursor, like picking up a print */
-function tiltOnPointer(btn){
-  if(reducedMotion() || !window.matchMedia("(pointer: fine)").matches) return;
-  const prints = btn.querySelector(".stack-prints");
-  btn.addEventListener("pointermove", (e) => {
-    const r = prints.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width - 0.5, y = (e.clientY - r.top) / r.height - 0.5;
-    prints.style.setProperty("--rx", `${(-y * 10).toFixed(2)}deg`);
-    prints.style.setProperty("--ry", `${(x * 12).toFixed(2)}deg`);
-    prints.style.setProperty("--gx", `${((x + 0.5) * 100).toFixed(1)}%`);
-    prints.style.setProperty("--gy", `${((y + 0.5) * 100).toFixed(1)}%`);
-  });
-  btn.addEventListener("pointerleave", () => {
-    prints.style.setProperty("--rx", "0deg");
-    prints.style.setProperty("--ry", "0deg");
+/* ============================================================
+   ABOUT, STATS & ROLES
+   ============================================================ */
+let statsAnimated = false;
+
+function renderAbout(){
+  const paras = (CONTENT.about && CONTENT.about.paragraphs) || [];
+  const leadEl = document.getElementById("about-lead");
+  const moreEl = document.getElementById("about-more");
+  const quoteEl = document.getElementById("about-quote");
+  const kitEl = document.getElementById("kit");
+
+  if(leadEl) leadEl.textContent = paras[0] || "";
+  if(moreEl) moreEl.innerHTML = paras.slice(1).map(p => `<p>${esc(p)}</p>`).join("");
+  if(quoteEl && CONTENT.hero && CONTENT.hero.blurb){
+    quoteEl.textContent = `${CONTENT.hero.blurb}${CONTENT.hero.blurbBy ? " — " + CONTENT.hero.blurbBy : ""}`;
+  }
+  if(kitEl){
+    kitEl.innerHTML = ((CONTENT.about && CONTENT.about.kit) || []).map(k => `<li>${esc(k)}</li>`).join("");
+  }
+
+  window.TK_PORTRAIT = (CONTENT.about && CONTENT.about.portrait) || null;
+  const wrap = document.querySelector(".portrait-wrap");
+  if(!window.TK_PORTRAIT){
+    if(wrap) wrap.hidden = true;
+  } else {
+    const stage = document.getElementById("portrait-stage");
+    const credit = document.getElementById("portrait-credit");
+    if(stage) stage.setAttribute("aria-label", `Portrait of ${CONTENT.name}`);
+    if(credit) credit.textContent = (CONTENT.about && CONTENT.about.portraitCredit) || "";
+  }
+}
+
+function renderStats(){
+  const wrap = document.getElementById("stats");
+  const stats = CONTENT.stats || [];
+  if(!wrap) return;
+  if(!stats.length){ wrap.style.display = "none"; return; }
+  wrap.innerHTML = stats.map(s => {
+    const match = String(s.value).match(/^(\d+)(.*)$/);
+    const attrs = match ? ` data-target="${match[1]}" data-suffix="${esc(match[2])}"` : "";
+    return `<div><dt>${esc(s.label)}</dt><dd${attrs}>${esc(s.value)}</dd></div>`;
+  }).join("");
+}
+
+function triggerStatsCountUp(){
+  if(statsAnimated || reducedMotion()) return;
+  const section = document.getElementById("stats");
+  if(!section) return;
+  const values = section.querySelectorAll("dd[data-target]");
+  if(!values.length) return;
+  statsAnimated = true;
+  values.forEach(v => {
+    const target = parseInt(v.dataset.target, 10);
+    const suffix = v.dataset.suffix || "";
+    const start = performance.now();
+    v.textContent = "0" + suffix;
+    function tick(now){
+      const p = Math.min((now - start) / 920, 1);
+      const eased = 1 - Math.pow(1 - p, 3);
+      v.textContent = Math.round(target * eased) + suffix;
+      if(p < 1) requestAnimationFrame(tick);
+    }
+    requestAnimationFrame(tick);
   });
 }
 
-/* arrows, and dragging the row sideways with a mouse */
-function initPhotoRow(row){
-  const by = () => (row.querySelector(".stack-item")?.getBoundingClientRect().width || 400) + 24;
-  const go = (dir) => row.scrollBy({ left: dir * by(), behavior: reducedMotion() ? "auto" : "smooth" });
-  document.getElementById("photos-prev").onclick = () => go(-1);
-  document.getElementById("photos-next").onclick = () => go(1);
-  const sync = () => {
-    document.getElementById("photos-prev").disabled = row.scrollLeft < 8;
-    document.getElementById("photos-next").disabled = row.scrollLeft + row.clientWidth > row.scrollWidth - 8;
-  };
-  row.addEventListener("scroll", sync, { passive: true });
-  window.addEventListener("resize", sync);
-  sync();
-
-  let down = null, moved = false;
-  row.addEventListener("pointerdown", (e) => {
-    if(e.pointerType !== "mouse" || e.button !== 0) return;
-    down = { x: e.clientX, left: row.scrollLeft }; moved = false;
+function renderHistory(){
+  const wrap = document.getElementById("timeline");
+  if(!wrap) return;
+  wrap.innerHTML = "";
+  (CONTENT.history || []).forEach((h) => {
+    const hasBody = !!(h.body && h.body.trim());
+    const row = el("div", "credit-row");
+    row.setAttribute("data-scroll-fx", "");
+    row.innerHTML = `
+      <span class="credit-time">${esc(h.time)}</span>
+      <span class="credit-title">${esc(h.title)}</span>
+      <span class="credit-org">${esc(h.org || "")}</span>
+      ${hasBody ? `<p class="credit-body">${esc(h.body)}</p>` : ""}`;
+    wrap.appendChild(row);
   });
-  window.addEventListener("pointermove", (e) => {
-    if(!down) return;
-    const dx = e.clientX - down.x;
-    if(Math.abs(dx) > 6){ moved = true; row.classList.add("is-dragging"); }
-    if(moved) row.scrollLeft = down.left - dx;
-  });
-  window.addEventListener("pointerup", () => {
-    down = null;
-    setTimeout(() => row.classList.remove("is-dragging"), 0);
-  });
-  // a drag should not also open the album it ended on
-  row.addEventListener("click", (e) => { if(moved){ e.stopPropagation(); e.preventDefault(); moved = false; } }, true);
 }
 
 /* ============================================================
-   MODAL — three modes: a single video/still, an Instagram embed,
-   or a photo album that plays itself as a slideshow.
+   CONTACT & SOCIALS
+   ============================================================ */
+function renderContact(){
+  const email = (CONTENT.contact && CONTENT.contact.email) || "";
+  const a = document.getElementById("contact-email");
+  if(a){
+    a.href = `mailto:${email}`;
+    a.setAttribute("aria-label", `Email ${email}`);
+    const at = email.indexOf("@");
+    const split = at > 0 && (email.length > 24 || isNarrow());
+    a.innerHTML = split
+      ? `<span aria-hidden="true">${esc(email.slice(0, at + 1))}</span><span aria-hidden="true">${esc(email.slice(at + 1))}</span>`
+      : `<span aria-hidden="true">${esc(email)}</span>`;
+  }
+
+  const yr = document.getElementById("year");
+  const fineName = document.getElementById("fine-name");
+  const barMark = document.getElementById("bar-mark");
+  if(yr) yr.textContent = String(new Date().getFullYear());
+  if(fineName) fineName.textContent = CONTENT.name || "Tharun Kumar";
+  if(barMark && CONTENT.name) barMark.textContent = CONTENT.name.toUpperCase();
+
+  const linksHTML = ((CONTENT.contact && CONTENT.contact.socials) || [])
+    .map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.label)}</a>`)
+    .join("");
+  const footerSocials = document.getElementById("contact-socials");
+  if(footerSocials) footerSocials.innerHTML = linksHTML;
+  const menuSocials = document.getElementById("menu-socials");
+  if(menuSocials) menuSocials.innerHTML = linksHTML + (email ? `<a href="mailto:${esc(email)}">Email</a>` : "");
+}
+
+/* ============================================================
+   MULTI-SCENE NAVIGATION WITH OPTICAL SHUTTER WIPE
+   ============================================================ */
+function applyScene(sceneId){
+  if(!VALID_SCENES.includes(sceneId)) sceneId = "hub";
+  currentScene = sceneId;
+  document.body.dataset.activeScene = sceneId;
+
+  // Pause screening rooms when leaving them
+  Object.keys(screenRooms).forEach(k => {
+    if(k !== sceneId) screenRooms[k].pauseAll();
+  });
+
+  // Toggle visible scene
+  document.querySelectorAll(".scene[data-scene]").forEach(sec => {
+    const match = sec.dataset.scene === sceneId;
+    sec.hidden = !match;
+    sec.classList.toggle("is-active", match);
+    sec.classList.remove("is-entered");
+  });
+
+  // Update bottom Studio Dock active button
+  document.querySelectorAll(".dock-btn[data-go-scene]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.dataset.goScene === sceneId);
+  });
+
+  // Sync top bar scrolled state and scroll position
+  window.scrollTo({ top: 0, behavior: "instant" });
+  const bar = document.getElementById("site-bar");
+  if(bar){
+    bar.classList.remove("is-hidden", "is-scrolled");
+  }
+
+  // Toggle 3D lens WebGL render loop cleanly
+  if(window.tkLens3D && typeof window.tkLens3D.setVisible === "function"){
+    window.tkLens3D.setVisible(sceneId === "hub");
+  }
+
+  // Trigger screening room playback SYNCHRONOUSLY while inside the user click/tap gesture!
+  if(screenRooms[sceneId]) screenRooms[sceneId].resumeRoom();
+
+  // Trigger scene-specific visual hydration
+  const activeEl = document.querySelector(`.scene[data-scene="${sceneId}"]`);
+  requestAnimationFrame(() => {
+    if(activeEl) activeEl.classList.add("is-entered");
+    if(sceneId === "about"){
+      triggerStatsCountUp();
+      window.dispatchEvent(new Event("resize"));
+    }
+    if(sceneId === "contact"){
+      fitEmail();
+    }
+    updateScrollFX();
+  });
+
+  // Keep URL hash in sync without scrolling
+  const desiredHash = `#${sceneId}`;
+  if(window.location.hash !== desiredHash){
+    try{ history.replaceState(null, "", desiredHash); }catch(_){}
+  }
+}
+
+window.tkNavigateScene = function(sceneId, instant){
+  if(!VALID_SCENES.includes(sceneId)) sceneId = "hub";
+  if(sceneId === currentScene && !instant){
+    if(screenRooms[sceneId]) screenRooms[sceneId].nudgePlay();
+    window.scrollTo({ top: 0, behavior: reducedMotion() ? "auto" : "smooth" });
+    return;
+  }
+  if(isTransitioning) return;
+
+  const wipe = document.getElementById("scene-wipe");
+  if(instant || reducedMotion() || !wipe){
+    applyScene(sceneId);
+    return;
+  }
+
+  // Switch scene & start video SYNCHRONOUSLY inside the user's tap gesture while the optical shutter flashes cleanly over the swap
+  isTransitioning = true;
+  wipe.classList.add("is-shut");
+  applyScene(sceneId);
+
+  setTimeout(() => {
+    wipe.classList.remove("is-shut");
+    setTimeout(() => { isTransitioning = false; }, 260);
+  }, 200);
+};
+
+// Backwards-compatible alias
+window.tkJumpToCategory = function(cat){
+  window.tkNavigateScene(VALID_SCENES.includes(cat) ? cat : "films");
+};
+
+/* ============================================================
+   FOURMULA.AI SCROLL-DRIVEN MOTION CHOREOGRAPHY & PROGRESS
+   ============================================================ */
+let scrollRaf = 0;
+
+function updateScrollFX(){
+  scrollRaf = 0;
+  const bar = document.getElementById("scroll-bar");
+  const activeSceneEl = document.querySelector(`.scene[data-scene="${currentScene}"]`);
+
+  if(currentScene === "hub" || !activeSceneEl){
+    if(bar) bar.style.transform = "scaleX(0)";
+    return;
+  }
+
+  // Update top scroll progress ribbon
+  const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+  const progress = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+  if(bar) bar.style.transform = `scaleX(${progress.toFixed(4)})`;
+
+  if(reducedMotion()) return;
+
+  // Update --sp (0 -> 1) continuously as each motion block scrolls into focus
+  const vh = window.innerHeight || 800;
+  const nodes = activeSceneEl.querySelectorAll("[data-scroll-fx]");
+  nodes.forEach(node => {
+    const r = node.getBoundingClientRect();
+    // 0 when top enters below bottom edge, 1 by the time top reaches 68% viewport height
+    const raw = (vh * 0.98 - r.top) / (vh * 0.34);
+    const sp = Math.max(0, Math.min(1, raw));
+    const eased = 1 - Math.pow(1 - sp, 2.4);
+    node.style.setProperty("--sp", eased.toFixed(3));
+  });
+}
+
+function scheduleScrollFX(){
+  if(!scrollRaf) scrollRaf = requestAnimationFrame(updateScrollFX);
+}
+
+/* ============================================================
+   MODAL & ALBUM SLIDESHOW
    ============================================================ */
 let lastFocused = null;
-
 const album = {
   images: [],
+  captions: [],
   index: 0,
   playing: false,
   raf: null,
   startedAt: 0,
-  hold: 4000,      // ms per slide
+  hold: 4000,
   paused: false,
 };
 
 function openModal(item){
   const modal = document.getElementById("modal");
+  if(!modal) return;
   lastFocused = document.activeElement;
+
+  // Pause screening monitor while modal is open
+  if(screenRooms[currentScene]) screenRooms[currentScene].pauseAll();
+
   document.getElementById("modal-title").innerHTML = titleHTML(item);
-  document.getElementById("modal-meta").textContent = `${labelFor(item.category)} · ${item.role} · ${item.year}`;
+  document.getElementById("modal-meta").textContent = `${labelFor(item.category)} · ${item.role || ""} · ${item.year || ""}`;
   document.getElementById("modal-desc").textContent = item.description || "";
 
   const singleWrap = document.getElementById("modal-single");
@@ -650,8 +881,23 @@ function openModal(item){
     const videoSrc = resolveVideo(item.video);
     thumb.innerHTML = "";
     if(videoSrc && isVideoFile(videoSrc)){
-      // a video file hosted with the site plays in the browser's own player
-      thumb.innerHTML = `<video src="${esc(videoSrc)}" controls playsinline preload="metadata"${item.image ? ` poster="${esc(item.image)}"` : ""}></video>`;
+      const v = document.createElement("video");
+      v.controls = true;
+      v.autoplay = true;
+      v.playsInline = true;
+      v.preload = "metadata";
+      if(item.image) v.poster = item.image;
+      v.src = videoSrc;
+      if(item.preview && item.preview !== videoSrc){
+        v.addEventListener("error", () => {
+          if(v.dataset.fallback) return;
+          v.dataset.fallback = "1";
+          v.src = item.preview;
+          v.load();
+          v.play().catch(() => {});
+        });
+      }
+      thumb.appendChild(v);
     } else if(videoSrc){
       thumb.innerHTML = `<iframe src="${esc(videoSrc)}" allowfullscreen allow="autoplay; encrypted-media; picture-in-picture" title="${esc(item.title)}"></iframe>`;
     } else {
@@ -677,24 +923,22 @@ function openModal(item){
 
 function closeModal(){
   const modal = document.getElementById("modal");
-  if(!modal.classList.contains("open")) return;
+  if(!modal || !modal.classList.contains("open")) return;
   modal.classList.remove("open");
   modal.setAttribute("aria-hidden", "true");
   document.body.style.overflow = "";
   stopAlbum();
-  // an iframe keeps playing (audio included) even when just hidden with CSS —
-  // clearing it out is what actually stops playback
   document.getElementById("modal-thumb").innerHTML = "";
   document.getElementById("ig-frame").innerHTML = "";
   document.getElementById("album-main").innerHTML = "";
+  if(screenRooms[currentScene]) screenRooms[currentScene].resumeRoom();
   if(lastFocused && lastFocused.focus) lastFocused.focus();
 }
 
-/* keep Tab inside the open dialog */
 function trapFocus(e){
   const modal = document.getElementById("modal");
-  if(e.key !== "Tab" || !modal.classList.contains("open")) return;
-  const focusable = [...modal.querySelectorAll("button, a[href], iframe, img[data-thumb]")]
+  if(e.key !== "Tab" || !modal || !modal.classList.contains("open")) return;
+  const focusable = [...modal.querySelectorAll("button, a[href], iframe, [data-thumb]")]
     .filter(n => n.offsetParent !== null);
   if(!focusable.length) return;
   const first = focusable[0], last = focusable[focusable.length - 1];
@@ -702,7 +946,6 @@ function trapFocus(e){
   else if(!e.shiftKey && document.activeElement === last){ e.preventDefault(); first.focus(); }
 }
 
-/* ---------- ALBUM SLIDESHOW ---------- */
 function startAlbum(images, captions){
   album.images = images;
   album.captions = captions || [];
@@ -710,7 +953,6 @@ function startAlbum(images, captions){
   album.paused = false;
   renderAlbumFrame();
   buildAlbumThumbs();
-  // autoplay is motion the visitor didn't ask for, so reduced-motion sits still
   album.playing = !reducedMotion() && images.length > 1;
   syncToggle();
   if(album.playing) tickAlbum(true);
@@ -751,7 +993,7 @@ function goAlbum(n, fromUser){
   album.index = (n + album.images.length) % album.images.length;
   renderAlbumFrame();
   markAlbumThumb();
-  if(fromUser && album.playing) tickAlbum(true); // manual nav restarts the dwell
+  if(fromUser && album.playing) tickAlbum(true);
 }
 
 function renderAlbumFrame(){
@@ -761,49 +1003,43 @@ function renderAlbumFrame(){
   img.src = src;
   const cap = (album.captions || [])[album.index] || "";
   img.alt = cap || `Photo ${album.index + 1} of ${album.images.length}`;
-  document.getElementById("album-caption").textContent = cap;
-  // crossfade: the outgoing frame fades while the new one fades in on top
-  const prev = main.querySelector("img:not(.is-out)");
+  const capEl = document.getElementById("album-caption");
+  if(capEl) capEl.textContent = cap;
+  main.innerHTML = "";
   main.appendChild(img);
-  requestAnimationFrame(() => img.classList.add("is-in"));
-  if(prev){
-    prev.classList.add("is-out");
-    setTimeout(() => prev.remove(), 600);
-  }
   const count = document.getElementById("album-count");
   if(count) count.textContent = `${album.index + 1} / ${album.images.length}`;
 }
 
 function buildAlbumThumbs(){
   const thumbs = document.getElementById("album-thumbs");
+  if(!thumbs) return;
   thumbs.innerHTML = "";
   album.images.forEach((src, i) => {
-    const img = el("img", i === album.index ? "active" : "");
-    img.src = src;
-    img.alt = `Show photo ${i + 1}`;
-    img.tabIndex = 0;
-    img.setAttribute("role", "button");
-    img.setAttribute("data-thumb", "");
-    img.addEventListener("click", () => goAlbum(i, true));
-    img.addEventListener("keydown", (e) => {
-      if(e.key === "Enter" || e.key === " "){ e.preventDefault(); goAlbum(i, true); }
-    });
-    thumbs.appendChild(img);
+    const btn = el("button", `album-thumb${i === album.index ? " active" : ""}`);
+    btn.type = "button";
+    btn.setAttribute("data-thumb", "");
+    btn.setAttribute("aria-label", `Show photo ${i + 1}`);
+    btn.innerHTML = `<img src="${esc(src)}" alt="" loading="lazy">`;
+    btn.addEventListener("click", () => goAlbum(i, true));
+    thumbs.appendChild(btn);
   });
 }
 
 function markAlbumThumb(){
-  const thumbs = document.querySelectorAll("#album-thumbs img");
+  const thumbs = document.querySelectorAll("#album-thumbs .album-thumb");
   thumbs.forEach((t, i) => t.classList.toggle("active", i === album.index));
   const active = thumbs[album.index];
-  if(active && active.scrollIntoView) active.scrollIntoView({ block: "nearest", inline: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  if(active && active.scrollIntoView){
+    active.scrollIntoView({ block: "nearest", inline: "center", behavior: reducedMotion() ? "auto" : "smooth" });
+  }
 }
 
 function syncToggle(){
   const btn = document.getElementById("album-toggle");
   if(!btn) return;
   const single = album.images.length < 2;
-  btn.style.display = single ? "none" : "inline-flex";
+  btn.style.display = single ? "none" : "inline-grid";
   btn.classList.toggle("is-paused", !album.playing);
   btn.setAttribute("aria-label", album.playing ? "Pause slideshow" : "Play slideshow");
 }
@@ -812,20 +1048,24 @@ function toggleAlbum(){
   if(album.images.length < 2) return;
   album.playing = !album.playing;
   syncToggle();
-  if(album.playing) tickAlbum(true); else { if(album.raf) cancelAnimationFrame(album.raf); album.raf = null; setBar(0); }
+  if(album.playing) tickAlbum(true);
+  else {
+    if(album.raf) cancelAnimationFrame(album.raf);
+    album.raf = null;
+    setBar(0);
+  }
 }
 
 function initAlbumControls(){
   const stage = document.getElementById("album-stage");
+  if(!stage) return;
   document.getElementById("album-prev").addEventListener("click", () => goAlbum(album.index - 1, true));
   document.getElementById("album-next").addEventListener("click", () => goAlbum(album.index + 1, true));
   document.getElementById("album-toggle").addEventListener("click", toggleAlbum);
 
-  // hovering holds the current frame so a visitor can actually look at it
   stage.addEventListener("mouseenter", () => { album.paused = true; });
   stage.addEventListener("mouseleave", () => { album.paused = false; album.startedAt = performance.now(); });
 
-  // swipe on touch
   let x0 = null;
   stage.addEventListener("touchstart", (e) => { x0 = e.changedTouches[0].clientX; }, { passive: true });
   stage.addEventListener("touchend", (e) => {
@@ -836,244 +1076,243 @@ function initAlbumControls(){
   }, { passive: true });
 }
 
-/* ---------- ABOUT ---------- */
-function renderAbout(){
-  const paras = CONTENT.about.paragraphs || [];
-  document.getElementById("about-lead").textContent = paras[0] || "";
-  document.getElementById("about-more").innerHTML = paras.slice(1).map(p => `<p>${esc(p)}</p>`).join("");
-
-  document.getElementById("kit").innerHTML =
-    (CONTENT.about.kit || []).map(k => `<li>${esc(k)}</li>`).join("");
-
-  // the portrait is drawn by portrait.js
-  window.TK_PORTRAIT = CONTENT.about.portrait || null;
-  const wrap = document.querySelector(".portrait-wrap");
-  if(!window.TK_PORTRAIT){
-    // no portrait: the story takes the whole width, in two columns
-    wrap.hidden = true;
-    document.getElementById("about").classList.add("no-portrait");
+/* ============================================================
+   LIVE CHENNAI CLOCK (Asia/Kolkata)
+   ============================================================ */
+function initClock(){
+  const primary = document.getElementById("clock-time");
+  const mirrors = [...document.querySelectorAll(".clock-time-mirror")];
+  if(!primary && !mirrors.length) return;
+  const fmt = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
+  function update(){
+    const t = fmt.format(new Date());
+    if(primary) primary.textContent = t;
+    mirrors.forEach(m => { m.textContent = t; });
   }
-  else {
-    document.getElementById("portrait-stage").setAttribute("aria-label", `Portrait of ${CONTENT.name}`);
-    document.getElementById("portrait-credit").textContent = CONTENT.about.portraitCredit || "";
-  }
+  update();
+  setInterval(update, 1000);
 }
 
-/* ---------- STATS ---------- */
-function renderStats(){
-  const wrap = document.getElementById("stats");
-  const stats = CONTENT.stats || [];
-  if(!stats.length){ wrap.style.display = "none"; return; }
-  wrap.innerHTML = stats.map(s => {
-    const match = String(s.value).match(/^(\d+)(.*)$/); // split "10+" into 10 and "+"
-    const attrs = match ? ` data-target="${match[1]}" data-suffix="${esc(match[2])}"` : "";
-    return `<div><dt${attrs}>${esc(s.value)}</dt><dd>${esc(s.label)}</dd></div>`;
-  }).join("");
-}
+/* ============================================================
+   FULL-SCREEN LETTER-STAGGER MENU OVERLAY
+   ============================================================ */
+function initMenu(){
+  const overlay = document.getElementById("site-menu");
+  const openBtn = document.getElementById("menu-open");
+  const closeBtn = document.getElementById("menu-close");
+  if(!overlay || !openBtn) return;
 
-function initStatsCountUp(){
-  const section = document.getElementById("stats");
-  const values = section.querySelectorAll("dt[data-target]");
-  if(!values.length || reducedMotion()) return;
-  values.forEach(v => { v.textContent = "0" + v.dataset.suffix; });
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if(!entry.isIntersecting) return;
-      values.forEach(v => {
-        const target = parseInt(v.dataset.target, 10);
-        const suffix = v.dataset.suffix;
-        const start = performance.now();
-        function tick(now){
-          const p = Math.min((now - start) / 900, 1);
-          const eased = 1 - Math.pow(1 - p, 3); // ease-out cubic
-          v.textContent = Math.round(target * eased) + suffix;
-          if(p < 1) requestAnimationFrame(tick);
-        }
-        requestAnimationFrame(tick);
-      });
-      io.unobserve(entry.target);
+  overlay.querySelectorAll(".menu-word[data-stagger]").forEach(elWord => {
+    const raw = elWord.dataset.stagger || elWord.textContent;
+    elWord.setAttribute("aria-label", raw);
+    elWord.innerHTML = [...raw].map((ch, i) => {
+      const safe = ch === " " ? "&nbsp;" : esc(ch);
+      return `<span class="ch" aria-hidden="true" style="--i:${i}"><span>${safe}</span><span>${safe}</span></span>`;
+    }).join("");
+  });
+
+  function setOpen(open){
+    overlay.classList.toggle("is-open", open);
+    overlay.setAttribute("aria-hidden", String(!open));
+    openBtn.setAttribute("aria-expanded", String(open));
+    document.body.style.overflow = open ? "hidden" : "";
+    if(open && closeBtn) closeBtn.focus();
+    else if(!open) openBtn.focus();
+  }
+
+  openBtn.addEventListener("click", () => setOpen(true));
+  if(closeBtn) closeBtn.addEventListener("click", () => setOpen(false));
+  document.addEventListener("keydown", (e) => {
+    if(e.key === "Escape" && overlay.classList.contains("is-open")) setOpen(false);
+  });
+
+  overlay.querySelectorAll(".menu-item[data-nav]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const dest = btn.dataset.nav;
+      setOpen(false);
+      window.tkNavigateScene(dest);
     });
-  }, { threshold: 0.4 });
-  io.observe(section);
-}
-
-/* ---------- ROLES ---------- */
-function renderHistory(){
-  const wrap = document.getElementById("timeline");
-  wrap.innerHTML = "";
-  // the line the roles hang from; it draws itself down as you scroll
-  wrap.insertAdjacentHTML("beforeend", `<span class="roles-line" aria-hidden="true"><span></span></span>`);
-  CONTENT.history.forEach((h, i) => {
-    // a role with a description opens and closes; one without is a plain row
-    const hasBody = !!(h.body && h.body.trim());
-    const item = el(hasBody ? "details" : "div", "credit" + (hasBody ? "" : " credit-static"));
-    if(i === 0) item.open = true;
-    item.innerHTML = `
-      <span class="credit-dot" aria-hidden="true"></span>
-      <${hasBody ? "summary" : "div"} class="credit-row">
-        <span class="credit-time">${esc(h.time)}</span>
-        <span class="credit-role"><span class="credit-title">${esc(h.title)}</span>${h.org ? `<span class="credit-org">${esc(h.org)}</span>` : ""}</span>
-        ${hasBody ? `<span class="plus" aria-hidden="true"></span>` : ""}
-      </${hasBody ? "summary" : "div"}>
-      ${hasBody ? `<p class="credit-body">${esc(h.body)}</p>` : ""}`;
-    wrap.appendChild(item);
   });
 }
 
-/* ROLES — the big word's letters rise in one after another; the line on the
-   left draws down with the scroll, and each role slides in and lights up as
-   the line reaches it */
-function initRoles(){
-  const section = document.getElementById("roles");
-  const word = document.getElementById("credits-word");
-  const text = word.textContent;
-  word.setAttribute("aria-label", text);
-  word.innerHTML = [...text].map((ch, i) =>
-    `<span class="rl" aria-hidden="true" style="--i:${i}"><span>${esc(ch)}</span></span>`).join("");
-
-  const list = document.getElementById("timeline");
-  const line = list.querySelector(".roles-line > span");
-  const rows = [...list.querySelectorAll(".credit")];
-  if(reducedMotion() || !("IntersectionObserver" in window)){
-    section.classList.add("is-in"); rows.forEach(r => r.classList.add("lit"));
-    line.style.transform = "scaleY(1)";
-    return;
-  }
-  new IntersectionObserver((entries) => {
-    if(entries[0].isIntersecting) section.classList.add("is-in");
-  }, { threshold: 0.25 }).observe(section);
-
-  let queued = false;
-  const update = () => {
-    queued = false;
-    const r = list.getBoundingClientRect();
-    // the line's tip follows a point 62% of the way down the screen
-    const tip = window.innerHeight * 0.62 - r.top;
-    const p = Math.max(0, Math.min(1, tip / r.height));
-    line.style.transform = `scaleY(${p.toFixed(4)})`;
-    rows.forEach(row => {
-      const y = row.offsetTop + 28;
-      row.classList.toggle("lit", tip >= y);
+/* ============================================================
+   COLLAPSIBLE BOTTOM STUDIO DOCK & SCENE TRIGGERS
+   ============================================================ */
+function initControls(){
+  // All scene navigation buttons across header, banners, next-chapter bars, and dock
+  document.querySelectorAll("[data-go-scene]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const target = btn.getAttribute("data-go-scene");
+      window.tkNavigateScene(target);
     });
-  };
-  window.addEventListener("scroll", () => { if(!queued){ queued = true; requestAnimationFrame(update); } }, { passive: true });
-  window.addEventListener("resize", update);
-  update();
+  });
+
+  // Skip link
+  const skip = document.querySelector(".skip");
+  if(skip){
+    skip.addEventListener("click", (e) => {
+      e.preventDefault();
+      window.tkNavigateScene("films");
+    });
+  }
+
+  // Collapsible studio dock toggle + H shortcut
+  const dockWrap = document.getElementById("studio-dock");
+  const dockToggle = document.getElementById("dock-toggle");
+  function toggleDock(){
+    if(!dockWrap || !dockToggle) return;
+    const collapsed = dockWrap.classList.toggle("is-collapsed");
+    dockToggle.setAttribute("aria-expanded", String(!collapsed));
+    dockToggle.setAttribute("aria-label", collapsed ? "Expand studio dock" : "Collapse studio dock");
+  }
+  if(dockToggle) dockToggle.addEventListener("click", toggleDock);
+
+  // 3D Explode View button
+  const explodeBtn = document.getElementById("dock-explode");
+  if(explodeBtn){
+    explodeBtn.addEventListener("click", () => {
+      if(window.tkLens3D && typeof window.tkLens3D.toggleExplode === "function"){
+        const state = window.tkLens3D.toggleExplode();
+        explodeBtn.setAttribute("aria-pressed", String(!!state));
+        explodeBtn.textContent = state ? "Assemble 3D" : "Explode 3D";
+      }
+    });
+  }
+
+  // Next Frame button on Hub
+  const nextBtn = document.getElementById("dock-next");
+  if(nextBtn){
+    nextBtn.addEventListener("click", () => {
+      if(window.tkLens3D && typeof window.tkLens3D.nextFrame === "function"){
+        window.tkLens3D.nextFrame();
+      }
+    });
+  }
+
+  // Keyboard shortcuts: H toggles dock, 1-6 switches scenes when no modal/menu open
+  document.addEventListener("keydown", (e) => {
+    if(e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
+    const modalOpen = document.getElementById("modal")?.classList.contains("open");
+    const menuOpen = document.getElementById("site-menu")?.classList.contains("is-open");
+    if(modalOpen || menuOpen) return;
+    if(e.key === "h" || e.key === "H"){
+      toggleDock();
+    }
+  });
+
+  // Hub scroll-wheel focus-ring pull on the 3D cinema lens
+  window.addEventListener("wheel", (e) => {
+    if(currentScene !== "hub") return;
+    const modalOpen = document.getElementById("modal")?.classList.contains("open");
+    const menuOpen = document.getElementById("site-menu")?.classList.contains("is-open");
+    if(modalOpen || menuOpen) return;
+    if(window.tkLens3D && typeof window.tkLens3D.nudgeScroll === "function"){
+      window.tkLens3D.nudgeScroll(e.deltaY);
+    }
+  }, { passive: true });
 }
 
-function fitCreditsWord(){
-  const h2 = document.getElementById("credits-title");
-  fitLines(h2, [document.getElementById("credits-word")]);
-}
-
-/* ---------- CONTACT ---------- */
-function renderContact(){
-  const email = CONTENT.contact.email || "";
-  const a = document.getElementById("contact-email");
-  a.href = `mailto:${email}`;
-  a.setAttribute("aria-label", `Email ${email}`);
-  // long addresses break after the @ onto a second line
-  const at = email.indexOf("@");
-  const split = at > 0 && (email.length > 26 || isNarrow());
-  a.innerHTML = split
-    ? `<span aria-hidden="true">${esc(email.slice(0, at + 1))}</span><span aria-hidden="true">${esc(email.slice(at + 1))}</span>`
-    : `<span aria-hidden="true">${esc(email)}</span>`;
-
-  // the status line and the socials live on the deck at the foot (deck.js)
-  document.getElementById("year").textContent = new Date().getFullYear();
-  document.getElementById("fine-name").textContent = CONTENT.name;
-}
-
-function fitEmail(){
-  const a = document.getElementById("contact-email");
-  fitLines(a, [...a.querySelectorAll("span")], window.innerHeight * 0.3);
-}
-
-/* ---------- TOP BAR: steps aside while reading down, returns on the way up ---------- */
+/* ============================================================
+   TOP BAR SCROLL BEHAVIOR
+   ============================================================ */
 function initBar(){
-  const bar = document.querySelector(".bar");
+  const bar = document.getElementById("site-bar");
+  if(!bar) return;
   let lastY = window.scrollY;
   window.addEventListener("scroll", () => {
+    scheduleScrollFX();
     const y = window.scrollY;
-    const down = y > lastY && y > window.innerHeight * 0.6;
-    bar.classList.toggle("is-hidden", down && !document.getElementById("modal").classList.contains("open"));
+    bar.classList.toggle("is-scrolled", y > 28);
+    const down = y > lastY && y > window.innerHeight * 0.45;
+    const modalOpen = document.getElementById("modal")?.classList.contains("open");
+    const menuOpen = document.getElementById("site-menu")?.classList.contains("is-open");
+    bar.classList.toggle("is-hidden", currentScene !== "hub" && down && !modalOpen && !menuOpen);
     lastY = y;
   }, { passive: true });
   bar.addEventListener("focusin", () => bar.classList.remove("is-hidden"));
 }
 
-/* ---------- ENTRANCES ---------- */
-function initReveal(){
-  const targets = document.querySelectorAll(".rv:not(.in)");
-  if(!("IntersectionObserver" in window)){
-    targets.forEach(t => t.classList.add("in"));
-    return;
-  }
-  const io = new IntersectionObserver((entries) => {
-    entries.forEach(entry => {
-      if(entry.isIntersecting){
-        entry.target.classList.add("in");
-        io.unobserve(entry.target);
-      }
-    });
-  }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
-  targets.forEach(t => io.observe(t));
-}
-
-/* ---------- FIT EVERYTHING, AND AGAIN ON RESIZE ---------- */
-function fitAll(){
-  fitName();
-  fitCreditsWord();
-  fitEmail();
-}
-
-let wasNarrow = isNarrow();
-function onResize(){
-  const narrow = isNarrow();
-  if(narrow !== wasNarrow){
-    // the name and the email change their line breaks at the phone width
-    wasNarrow = narrow;
-    renderName();
-    renderContact();
-    document.documentElement.classList.add("is-ready");
-  }
-  fitAll();
-}
-
-/* ---------- INIT ---------- */
+/* ============================================================
+   BOOTSTRAP
+   ============================================================ */
 document.addEventListener("DOMContentLoaded", () => {
   document.title = `${CONTENT.name} — ${CONTENT.role}`;
   normalizeAlbums();
-  renderHero();
-  renderTabs();
-  renderWork();
+
+  // Build each dedicated scene
+  createScreeningRoom({
+    scene: "films",
+    category: "films",
+    screenId: "films-screen",
+    posterId: "films-screen-poster",
+    videoId: "films-screen-video",
+    infoId: "films-screen-info",
+    gridId: "films-grid",
+    countId: "films-count",
+  });
+  createScreeningRoom({
+    scene: "edits",
+    category: "edits",
+    screenId: "edits-screen",
+    posterId: "edits-screen-poster",
+    videoId: "edits-screen-video",
+    infoId: "edits-screen-info",
+    gridId: "edits-grid",
+    countId: "edits-count",
+  });
+
+  // Global iOS/mobile touch/pointer unlock so any interaction immediately starts paused preview videos
+  const unlockPreviews = () => {
+    if(screenRooms[currentScene]) screenRooms[currentScene].nudgePlay();
+  };
+  window.addEventListener("pointerdown", unlockPreviews, { passive: true });
+  window.addEventListener("touchstart", unlockPreviews, { passive: true });
   renderPhotos();
   renderAbout();
   renderStats();
   renderHistory();
-  initRoles();
   renderContact();
-  initBar();
-  initAlbumControls();
-  initStatsCountUp();
 
-  fitAll();
-  // fonts change the measurements, so fit again once they have arrived
+  initBar();
+  initClock();
+  initMenu();
+  initControls();
+  initAlbumControls();
+
+  // Resolve initial scene from URL hash (defaults to 3D Lens Hub)
+  const hashScene = window.location.hash.replace(/^#/, "").toLowerCase();
+  applyScene(VALID_SCENES.includes(hashScene) ? hashScene : "hub");
+
+  window.addEventListener("hashchange", () => {
+    const target = window.location.hash.replace(/^#/, "").toLowerCase();
+    if(VALID_SCENES.includes(target) && target !== currentScene){
+      window.tkNavigateScene(target);
+    }
+  });
+
+  // Fonts & intro readiness
   (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => {
-    fitAll();
-    // the hero name rises as the opening iris finishes
+    fitEmail();
     const ready = () => requestAnimationFrame(() => document.documentElement.classList.add("is-ready"));
     (window.__tkIntro || Promise.resolve()).then(ready);
-    initReveal();
   });
-  // a face that finishes loading late changes the widths again
-  if(document.fonts) document.fonts.addEventListener("loadingdone", fitAll);
-  window.addEventListener("load", fitAll);
+  if(document.fonts) document.fonts.addEventListener("loadingdone", fitEmail);
+  window.addEventListener("load", () => { fitEmail(); updateScrollFX(); });
 
   let resizeTimer = null;
   window.addEventListener("resize", () => {
     clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(onResize, 120);
+    resizeTimer = setTimeout(() => {
+      renderContact();
+      fitEmail();
+      updateScrollFX();
+    }, 120);
   });
 
   document.getElementById("modal-close").addEventListener("click", closeModal);
@@ -1083,7 +1322,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     trapFocus(e);
     if(e.key === "Escape") closeModal();
-    const modalOpen = document.getElementById("modal").classList.contains("open");
+    const modalOpen = document.getElementById("modal")?.classList.contains("open");
     if(modalOpen && album.images.length){
       if(e.key === "ArrowLeft") goAlbum(album.index - 1, true);
       if(e.key === "ArrowRight") goAlbum(album.index + 1, true);

@@ -82,7 +82,7 @@
     const hot = t.closest("a, button, summary, [role='button'], .clip, .stack, .screen, label");
     root.classList.toggle("is-hot", !!hot);
     label.textContent = hot ? labelFor(hot) : "";
-    onStage = !!t.closest("#hero-stage, #portrait-stage, #deck");
+    onStage = !!t.closest("#hero-stage, #hero-lens, #portrait-stage, #deck");
     root.classList.toggle("is-away", onStage);
     ret.classList.toggle("is-on", onStage);
   });
@@ -90,7 +90,7 @@
   function labelFor(el){
     if(el.closest(".clip, .screen, .screen-btn")) return "Play";
     if(el.closest(".stack")) return "View";
-    if(el.closest("#hero-stage")) return "Next";
+    if(el.closest("#hero-stage, #hero-lens-core")) return "Next";
     if(el.closest("#portrait-stage")) return "Focus";
     if(el.tagName === "A" && el.target === "_blank") return "Open";
     if(el.tagName === "A") return "Go";

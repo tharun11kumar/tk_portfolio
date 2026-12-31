@@ -5,166 +5,416 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Tharun Kumar — Editor, photographer and filmmaker</title>
 <meta name="description" content="Portfolio of Tharun Kumar — video editor, photographer and filmmaker in Chennai.">
+<meta property="og:title" content="Tharun Kumar — Editor, photographer and filmmaker">
+<meta property="og:description" content="Portfolio of Tharun Kumar — video editor, photographer and filmmaker in Chennai.">
 <meta name="theme-color" content="#0b0b0d">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Anton&family=Doto:wght@500&family=Work+Sans:wght@400;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Doto:wght@500&family=IBM+Plex+Mono:wght@400;500&family=Work+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three/build/three.module.js",
+    "three/addons/": "/vendor/three/examples/jsm/"
+  }
+}
+</script>
 <script>
-  // entrances hide content until script.js shows it; if script.js never runs, show everything anyway
   document.documentElement.classList.add("js");
   setTimeout(function(){ if(!window.__tkReady) document.documentElement.classList.remove("js"); }, 2500);
 </script>
 </head>
-<body>
+<body data-active-scene="hub">
 <script src="intro.js"></script>
 
-<a class="skip" href="#work">Skip to the work</a>
+<a class="skip" href="#scene-films">Skip to the work</a>
 
-<!-- the glow and the drifting points behind everything -->
+<!-- Original warm aurora studio glow + drifting particle dust -->
 <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
 <canvas id="field" aria-hidden="true"></canvas>
 
-<!-- ============ TOP BAR ============ -->
-<header class="bar">
-  <a href="#top" class="bar-mark" id="bar-mark" aria-label="Back to top">TK</a>
-  <nav class="bar-links" aria-label="Sections">
-    <a href="#work">Work</a>
-    <a href="#photography">Photos</a>
-    <a href="#about">About</a>
-    <a href="#roles" class="bar-opt">Roles</a>
-    <a href="#contact">Contact</a>
-  </nav>
+<!-- Scroll progress ribbon (visible inside scrollable scenes) -->
+<div class="scroll-progress" aria-hidden="true"><span id="scroll-bar"></span></div>
+
+<!-- Cinematic optical shutter wipe between scenes -->
+<div class="scene-wipe" id="scene-wipe" aria-hidden="true">
+  <span class="wipe-panel top"></span>
+  <span class="wipe-panel bot"></span>
+  <span class="wipe-line"></span>
+</div>
+
+<!-- ============ TOP BAR: 3-zone spatial header ============ -->
+<header class="bar" id="site-bar">
+  <button class="bar-mark" id="bar-mark" type="button" data-go-scene="hub" aria-label="Tharun Kumar — Return to 3D lens hub">THARUN KUMAR</button>
+
+  <div class="bar-clock" id="bar-clock" aria-label="Chennai local time">
+    <span class="clock-zone">( MAA )</span>
+    <span class="clock-time" id="clock-time">--:--:--</span>
+  </div>
+
+  <button class="bar-menu-btn" id="menu-open" type="button" aria-expanded="false" aria-controls="site-menu">
+    <span class="bar-menu-label">Menu</span>
+    <span class="bar-menu-lines" aria-hidden="true"><i></i><i></i></span>
+  </button>
 </header>
 
-<main>
-
-<!-- ============ HERO: the name as a title card ============ -->
-<section id="top" class="hero">
-  <div class="hero-text rv">
-    <p class="hero-role" id="hero-role"><!-- content.role --></p>
-    <blockquote class="hero-blurb">
-      <p id="hero-blurb"><!-- content.hero.blurb --></p>
-      <cite id="hero-blurb-by"><!-- content.hero.blurbBy --></cite>
-    </blockquote>
-    <a class="btn" href="#work">See the work</a>
-  </div>
-
-  <figure class="hero-frame rv" style="--d:90ms">
-    <!-- your photos, built out of particles by particles.js -->
-    <div class="hero-stage" id="hero-stage" role="button" tabindex="0" aria-label="Show the next photo">
-      <canvas id="hero-particles" aria-hidden="true"></canvas>
-    </div>
-  </figure>
-
-  <div class="hero-side rv" style="--d:180ms">
-    <dl class="hero-slate" id="slate"><!-- content.hero.slate --></dl>
-    <dl class="hero-slate hero-now">
-      <div><dt>On screen</dt><dd id="hero-caption-title"></dd></div>
-    </dl>
-  </div>
-
-  <h1 class="name" id="name">
-    <span class="name-line"><span class="name-inner">Tharun Kumar</span></span>
-  </h1>
-</section>
-
-<!-- ============ WORK: a screen, and the work in labelled rows ============ -->
-<section id="work" class="work" aria-labelledby="work-title">
-  <div class="work-head">
-    <h2 class="work-title rv" id="work-title">Work</h2>
-    <div class="work-filter rv" style="--d:80ms" role="group" aria-label="Filter work" id="tabs"><!-- content.categories --></div>
-  </div>
-
-  <div class="screen-wrap rv" style="--d:120ms">
-    <button class="screen" id="screen" type="button">
-      <span class="screen-media" id="screen-media"></span>
-      <span class="screen-play" aria-hidden="true">
-        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
-      </span>
-    </button>
-    <div class="screen-info" id="screen-info" aria-live="polite"></div>
-  </div>
-
-  <div class="reel-sections" id="reels"><!-- content.work: films, then edits --></div>
-</section>
-
-<!-- ============ PHOTOGRAPHY: albums as stacks of prints ============ -->
-<section id="photography" class="photos" aria-labelledby="photos-title">
-  <div class="photos-head">
-    <h2 class="photos-title rv" id="photos-title">Photography</h2>
-    <div class="photos-nav rv" style="--d:140ms">
-      <button class="icon-btn" id="photos-prev" type="button" aria-label="Previous albums">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
-      </button>
-      <button class="icon-btn" id="photos-next" type="button" aria-label="Next albums">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+<!-- ============ FULL-SCREEN LETTER-STAGGER EDITORIAL MENU ============ -->
+<div class="menu-overlay" id="site-menu" aria-hidden="true">
+  <div class="menu-inner">
+    <div class="menu-top">
+      <span class="menu-brand">THARUN KUMAR</span>
+      <span class="menu-clock"><span class="clock-zone">( MAA )</span> <span class="clock-time-mirror">--:--:--</span></span>
+      <button class="bar-menu-btn is-close" id="menu-close" type="button" aria-label="Close menu">
+        <span class="bar-menu-label">Close</span>
+        <span class="bar-menu-x" aria-hidden="true">✕</span>
       </button>
     </div>
-  </div>
-  <ul class="photos-row" id="photos-row"><!-- photography albums from content.work --></ul>
-</section>
 
-<!-- ============ ABOUT: the portrait in halftone under a lens, the story beside it ============ -->
-<section id="about" class="about" aria-labelledby="about-title">
-  <figure class="portrait-wrap rv">
-    <!-- your photo printed as dots; portrait.js puts a lens over it that follows the cursor -->
-    <div class="portrait-stage" id="portrait-stage" role="button" tabindex="0" aria-label="Portrait">
-      <canvas id="portrait-particles" aria-hidden="true"></canvas>
+    <nav class="menu-nav" aria-label="Primary navigation">
+      <button class="menu-item" type="button" data-nav="hub">
+        <span class="menu-idx">( 00 )</span>
+        <span class="menu-word" data-stagger="3D Lens Hub">3D Lens Hub</span>
+      </button>
+      <button class="menu-item" type="button" data-nav="films">
+        <span class="menu-idx">( 01 )</span>
+        <span class="menu-word" data-stagger="Films & Direction">Films &amp; Direction</span>
+      </button>
+      <button class="menu-item" type="button" data-nav="photography">
+        <span class="menu-idx">( 02 )</span>
+        <span class="menu-word" data-stagger="Photography">Photography</span>
+      </button>
+      <button class="menu-item" type="button" data-nav="edits">
+        <span class="menu-idx">( 03 )</span>
+        <span class="menu-word" data-stagger="Edits & Motion">Edits &amp; Motion</span>
+      </button>
+      <button class="menu-item" type="button" data-nav="about">
+        <span class="menu-idx">( 04 )</span>
+        <span class="menu-word" data-stagger="About & Roles">About &amp; Roles</span>
+      </button>
+      <button class="menu-item" type="button" data-nav="contact">
+        <span class="menu-idx">( 05 )</span>
+        <span class="menu-word" data-stagger="Contact">Contact</span>
+      </button>
+    </nav>
+
+    <div class="menu-foot">
+      <div class="menu-socials" id="menu-socials"></div>
+      <p class="menu-meta">Chennai, India · Open for freelance</p>
     </div>
-    <figcaption class="portrait-credit" id="portrait-credit"></figcaption>
-  </figure>
-  <div class="about-body">
-    <h2 class="about-title rv" id="about-title">About</h2>
-    <p class="about-lead rv" id="about-lead" style="--d:80ms"></p>
-    <div class="about-more rv" id="about-more" style="--d:140ms"></div>
-    <div class="about-facts rv" style="--d:200ms">
-      <dl class="stats" id="stats"><!-- content.stats --></dl>
-      <div class="kit">
-        <h3>Kit</h3>
-        <ul id="kit"><!-- content.about.kit --></ul>
+  </div>
+</div>
+
+<!-- ============ MULTI-SCENE SPATIAL STAGE ============ -->
+<main class="scenes-root" id="scenes-root">
+
+<!-- ==================== SCENE 00: 3D LENS HUB ==================== -->
+<section class="scene is-active" id="scene-hub" data-scene="hub" aria-label="3D Camera Lens Hub">
+  <div class="hero">
+    <!-- Centerpiece: Real-time Three.js 3D Cinema Prime Lens -->
+    <div class="hero-lens-stage">
+      <div class="lens-shell" id="hero-lens"></div>
+    </div>
+
+    <!-- Bottom-Left: Condensed display identity & live playing readout -->
+    <div class="hero-corner-left">
+      <p class="hero-kicker">Chennai · Open for freelance</p>
+      <h1 class="hero-headline" id="hero-headline">
+        <span>EDITOR.</span>
+        <span>PHOTOGRAPHER.</span>
+        <span>FILMMAKER.</span>
+      </h1>
+      <div class="hero-playing">
+        <span class="hero-playing-idx" id="hero-playing-idx">01</span>
+        <span class="hero-playing-title" id="hero-caption-title">Loading…</span>
+      </div>
+      <div class="hero-actions">
+        <a class="hero-action-link" href="#films" id="hero-explore-btn">
+          <span class="hero-action-circle" aria-hidden="true">
+            <svg viewBox="0 0 16 16"><path d="M3 8h10M9 4l4 4-4 4"/></svg>
+          </span>
+          <span id="hero-explore-label">Enter Films</span>
+        </a>
+      </div>
+    </div>
+
+    <!-- Bottom-Right: Synced 3D lens discipline selector -->
+    <div class="hero-corner-right">
+      <p class="hero-guide">Drag lens to inspect 3D · Click ring to enter</p>
+      <div class="hero-pillars" id="hero-pillars" role="group" aria-label="Disciplines">
+        <button class="pillar-btn is-active" type="button" data-pillar="films">
+          <span class="pillar-num">01</span>
+          <span class="pillar-name">Films &amp; Direction</span>
+        </button>
+        <button class="pillar-btn" type="button" data-pillar="photography">
+          <span class="pillar-num">02</span>
+          <span class="pillar-name">Photography</span>
+        </button>
+        <button class="pillar-btn" type="button" data-pillar="edits">
+          <span class="pillar-num">03</span>
+          <span class="pillar-name">Edits &amp; Motion</span>
+        </button>
       </div>
     </div>
   </div>
 </section>
 
-<!-- ============ ROLES: giant word, filled bars ============ -->
-<section id="roles" class="credits" aria-labelledby="credits-title">
-  <div class="credits-col">
-    <h2 class="credits-word rv" id="credits-title"><span id="credits-word">Roles</span></h2>
-    <div class="credits-list" id="timeline"><!-- content.history --></div>
+<!-- ==================== SCENE 01: FILMS & DIRECTION ==================== -->
+<section class="scene" id="scene-films" data-scene="films" aria-labelledby="films-title" hidden>
+  <div class="scene-banner">
+    <button class="back-btn" type="button" data-go-scene="hub">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
+      <span>3D Lens Hub</span>
+    </button>
+    <div class="banner-title-wrap">
+      <span class="sec-index">01 / FILMS</span>
+      <h2 class="scene-title" id="films-title"><span class="mask-rise">Films &amp; Direction</span></h2>
+    </div>
+    <p class="scene-sub">Live event films, travel vlogs, monochrome promos, trailers, and visual shorts — shot and cut in Chennai and beyond.</p>
+  </div>
+
+  <!-- Fourmula.ai-style kinetic motion marquee -->
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee-track">
+      <span>GLIMPSES · VLOGS · PROMOS · TRAILERS · SHORTS · DIRECTION · COLOR GRADING · SOUND DESIGN ·</span>
+      <span>GLIMPSES · VLOGS · PROMOS · TRAILERS · SHORTS · DIRECTION · COLOR GRADING · SOUND DESIGN ·</span>
+    </div>
+  </div>
+
+  <!-- Interactive Screening Monitor -->
+  <div class="screen-wrap" data-scroll-fx>
+    <div class="screen" id="films-screen" role="button" tabindex="0">
+      <div class="screen-media" id="films-screen-media">
+        <img class="screen-poster" id="films-screen-poster" alt="" decoding="async">
+        <video class="screen-video" id="films-screen-video" muted playsinline autoplay preload="auto" aria-hidden="true"></video>
+      </div>
+      <span class="screen-play" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
+      </span>
+    </div>
+    <div class="screen-info" id="films-screen-info" aria-live="polite"></div>
+  </div>
+
+  <!-- Scroll-choreographed Films Grid -->
+  <div class="showcase-section">
+    <div class="showcase-bar">
+      <h3 class="showcase-heading">All Films</h3>
+      <span class="showcase-count" id="films-count"></span>
+    </div>
+    <ul class="motion-grid" id="films-grid"></ul>
+  </div>
+
+  <div class="scene-next-bar">
+    <button class="scene-next-btn" type="button" data-go-scene="photography">
+      <span class="scene-next-kicker">Next Chapter · 02</span>
+      <span class="scene-next-title">Photography →</span>
+    </button>
+  </div>
+</section>
+
+<!-- ==================== SCENE 02: PHOTOGRAPHY ==================== -->
+<section class="scene" id="scene-photography" data-scene="photography" aria-labelledby="photos-title" hidden>
+  <div class="scene-banner">
+    <button class="back-btn" type="button" data-go-scene="hub">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
+      <span>3D Lens Hub</span>
+    </button>
+    <div class="banner-title-wrap">
+      <span class="sec-index">02 / PHOTOGRAPHY</span>
+      <h2 class="scene-title" id="photos-title"><span class="mask-rise">Photography</span></h2>
+    </div>
+    <p class="scene-sub">Eleven curated print albums — hover any stack to preview frames, click to open the full auto-playing slideshow.</p>
+  </div>
+
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee-track">
+      <span>PORTRAITS · TRAVEL · BLACK &amp; WHITE · CONFERENCES · SIGMA 105MM · SONY α6600 · CANON 1300D ·</span>
+      <span>PORTRAITS · TRAVEL · BLACK &amp; WHITE · CONFERENCES · SIGMA 105MM · SONY α6600 · CANON 1300D ·</span>
+    </div>
+  </div>
+
+  <div class="showcase-section">
+    <div class="showcase-bar">
+      <h3 class="showcase-heading">Contact Sheet &amp; Print Stacks</h3>
+      <span class="showcase-count" id="photos-count"></span>
+    </div>
+    <ul class="photos-grid" id="photos-grid"></ul>
+  </div>
+
+  <div class="scene-next-bar">
+    <button class="scene-next-btn" type="button" data-go-scene="edits">
+      <span class="scene-next-kicker">Next Chapter · 03</span>
+      <span class="scene-next-title">Edits &amp; Motion →</span>
+    </button>
+  </div>
+</section>
+
+<!-- ==================== SCENE 03: EDITS & MOTION ==================== -->
+<section class="scene" id="scene-edits" data-scene="edits" aria-labelledby="edits-title" hidden>
+  <div class="scene-banner">
+    <button class="back-btn" type="button" data-go-scene="hub">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
+      <span>3D Lens Hub</span>
+    </button>
+    <div class="banner-title-wrap">
+      <span class="sec-index">03 / EDITS</span>
+      <h2 class="scene-title" id="edits-title"><span class="mask-rise">Edits &amp; Motion</span></h2>
+    </div>
+    <p class="scene-sub">Beat-synced aftermovies, teasers, and high-energy fandom cuts built in Premiere Pro, After Effects, and DaVinci Resolve.</p>
+  </div>
+
+  <div class="marquee" aria-hidden="true">
+    <div class="marquee-track">
+      <span>AFTERMOVIES · TEASERS · FANDOM EDITS · RHYTHM CUTS · MOTION GRAPHICS · SPEED RAMPS · SOUND DESIGN ·</span>
+      <span>AFTERMOVIES · TEASERS · FANDOM EDITS · RHYTHM CUTS · MOTION GRAPHICS · SPEED RAMPS · SOUND DESIGN ·</span>
+    </div>
+  </div>
+
+  <!-- Interactive Edits Screening Monitor -->
+  <div class="screen-wrap" data-scroll-fx>
+    <div class="screen" id="edits-screen" role="button" tabindex="0">
+      <div class="screen-media" id="edits-screen-media">
+        <img class="screen-poster" id="edits-screen-poster" alt="" decoding="async">
+        <video class="screen-video" id="edits-screen-video" muted playsinline autoplay preload="auto" aria-hidden="true"></video>
+      </div>
+      <span class="screen-play" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z"/></svg>
+      </span>
+    </div>
+    <div class="screen-info" id="edits-screen-info" aria-live="polite"></div>
+  </div>
+
+  <div class="showcase-section">
+    <div class="showcase-bar">
+      <h3 class="showcase-heading">All Edits</h3>
+      <span class="showcase-count" id="edits-count"></span>
+    </div>
+    <ul class="motion-grid" id="edits-grid"></ul>
+  </div>
+
+  <div class="scene-next-bar">
+    <button class="scene-next-btn" type="button" data-go-scene="about">
+      <span class="scene-next-kicker">Next Chapter · 04</span>
+      <span class="scene-next-title">About &amp; Roles →</span>
+    </button>
+  </div>
+</section>
+
+<!-- ==================== SCENE 04: ABOUT & ROLES ==================== -->
+<section class="scene" id="scene-about" data-scene="about" aria-labelledby="about-title" hidden>
+  <div class="scene-banner">
+    <button class="back-btn" type="button" data-go-scene="hub">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
+      <span>3D Lens Hub</span>
+    </button>
+    <div class="banner-title-wrap">
+      <span class="sec-index">04 / ABOUT</span>
+      <h2 class="scene-title" id="about-title"><span class="mask-rise">About &amp; Roles</span></h2>
+    </div>
+    <p class="scene-sub" id="about-quote"></p>
+  </div>
+
+  <div class="about-grid">
+    <figure class="portrait-wrap" data-scroll-fx>
+      <div class="portrait-stage" id="portrait-stage" role="button" tabindex="0" aria-label="Portrait">
+        <canvas id="portrait-particles" aria-hidden="true"></canvas>
+      </div>
+      <figcaption class="portrait-credit" id="portrait-credit"></figcaption>
+    </figure>
+
+    <div class="about-body" data-scroll-fx>
+      <p class="about-lead" id="about-lead"></p>
+      <div class="about-more" id="about-more"></div>
+      <div class="about-facts">
+        <dl class="stats" id="stats"></dl>
+        <div class="kit">
+          <h3>Kit &amp; Pipeline</h3>
+          <ul id="kit"></ul>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="roles-block" data-scroll-fx>
+    <div class="showcase-bar">
+      <h3 class="showcase-heading">Roles &amp; Leadership</h3>
+      <span class="showcase-count">2024 – Present</span>
+    </div>
+    <div class="credits-list" id="timeline"></div>
+  </div>
+
+  <div class="scene-next-bar">
+    <button class="scene-next-btn" type="button" data-go-scene="contact">
+      <span class="scene-next-kicker">Next Chapter · 05</span>
+      <span class="scene-next-title">Contact →</span>
+    </button>
+  </div>
+</section>
+
+<!-- ==================== SCENE 05: CONTACT ==================== -->
+<section class="scene" id="scene-contact" data-scene="contact" aria-labelledby="contact-title" hidden>
+  <div class="contact-stage">
+    <div class="contact-head">
+      <button class="back-btn" type="button" data-go-scene="hub">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8H3M7 4L3 8l4 4"/></svg>
+        <span>3D Lens Hub</span>
+      </button>
+      <span class="sec-index">05 / CONTACT</span>
+    </div>
+
+    <div class="contact-center">
+      <h2 class="contact-ask" id="contact-title">Have a project in mind?</h2>
+      <p class="contact-mail"><a class="contact-email" id="contact-email" href="#"></a></p>
+      <p class="contact-note">Available for freelance video editing, event films, photography shoots, and creative direction.</p>
+    </div>
+
+    <div class="contact-bar">
+      <p class="fine">© <span id="year"></span> <span id="fine-name">Tharun Kumar</span> · Chennai, India · Cut frame by frame.</p>
+      <div class="contact-socials" id="contact-socials"></div>
+    </div>
   </div>
 </section>
 
 </main>
 
-<!-- ============ CONTACT: the email as display type ============ -->
-<footer id="contact" class="contact">
-  <h2 class="contact-ask rv">Have a project in mind?</h2>
-  <p class="contact-mail"><a class="contact-email" id="contact-email" href="#"></a></p>
-  <p class="fine">© <span id="year"></span> <span id="fine-name">Tharun Kumar</span>. Cut frame by frame.</p>
-  <!-- the control desk the page ends on: keys, status strip and a scope, built by deck.js -->
-  <nav class="deck" id="deck" aria-label="Links"></nav>
-</footer>
+<!-- ============ COLLAPSIBLE BOTTOM STUDIO DOCK (zero mid-viewport occlusion) ============ -->
+<aside class="dock-wrap" id="studio-dock" aria-label="Scene and 3D lens controls">
+  <button class="dock-toggle" id="dock-toggle" type="button" aria-expanded="true" aria-label="Collapse studio dock">
+    <span class="dock-toggle-arrow" aria-hidden="true">▾</span>
+    <span class="dock-toggle-text">Controls</span>
+  </button>
+  <div class="dock">
+    <nav class="dock-scenes" aria-label="Scenes">
+      <button class="dock-btn is-active" type="button" data-go-scene="hub">Lens</button>
+      <button class="dock-btn" type="button" data-go-scene="films">Films</button>
+      <button class="dock-btn" type="button" data-go-scene="photography">Photos</button>
+      <button class="dock-btn" type="button" data-go-scene="edits">Edits</button>
+      <button class="dock-btn" type="button" data-go-scene="about">About</button>
+      <button class="dock-btn" type="button" data-go-scene="contact">Contact</button>
+    </nav>
+    <div class="dock-lens-tools" id="dock-lens-tools">
+      <span class="dock-sep" aria-hidden="true"></span>
+      <button class="dock-tool" id="dock-explode" type="button" aria-pressed="false">Explode 3D</button>
+      <button class="dock-tool" id="dock-next" type="button">Next Frame</button>
+    </div>
+  </div>
+</aside>
 
-<!-- ============ PROJECT VIEWER ============ -->
+<!-- ============ PROJECT VIEWER MODAL ============ -->
 <div class="modal" id="modal" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <button class="icon-btn modal-close" id="modal-close" aria-label="Close">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
 
-    <!-- edits / films: a single video or still -->
     <div id="modal-single">
       <div class="modal-thumb" id="modal-thumb"></div>
     </div>
 
-    <!-- instagram post / reel -->
     <div id="modal-embed" style="display:none">
       <div class="ig-frame" id="ig-frame"></div>
     </div>
 
-    <!-- photography: the whole album as an auto-playing slideshow -->
     <div id="modal-album" style="display:none">
       <div class="album-stage" id="album-stage">
         <div class="album-main" id="album-main"></div>
@@ -198,10 +448,9 @@
 
 <script src="content.js"></script>
 <script src="script.js"></script>
+<script type="module" src="lens3d.js"></script>
 <script src="particles.js"></script>
 <script src="portrait.js"></script>
 <script src="cursor.js"></script>
-<script src="timecode.js"></script>
-<script src="deck.js"></script>
 </body>
 </html>
